@@ -20,7 +20,9 @@
     // Krijg je vaak het bericht dat het checken te lang duurde? Zet dit dan op "fast".
     "PERPLEXITY_PRESET": "low",
     // Versie van de WhatsApp Cloud API (Graph API) van Meta.
-    "GRAPH_API_VERSION": "v26.0"
+    "GRAPH_API_VERSION": "v26.0",
+    // Maximaal aantal berichten per persoon per uur ("0" = geen limiet). Beschermt je tegoed bij Perplexity.
+    "MAX_MESSAGES_PER_HOUR": "10"
   },
 
   // Kleine opslag die dubbel bezorgde berichten herkent. Cloudflare maakt die zelf aan.

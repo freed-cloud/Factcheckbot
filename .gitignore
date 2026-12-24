@@ -1,11 +1,28 @@
-node_modules/
-.wrangler/
-dist/
-coverage/
-
-# Echte geheimen nooit in GitHub
+# Geheimen: nooit committen
+.env
+.env.*
+!.env.example
 .dev.vars
 .dev.vars.*
 !.dev.vars.example
-.env
-.env.*
+*.pem
+*.key
+secrets/
+credentials*.json
+
+# Afhankelijkheden en build
+node_modules/
+.wrangler/
+coverage/
+dist/
+__pycache__/
+*.pyc
+.venv/
+
+# Logbestanden (kunnen telefoonnummers bevatten)
+*.log
+logs/
+
+# Systeem
+.DS_Store
+Thumbs.db

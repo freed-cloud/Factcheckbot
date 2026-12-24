@@ -17,6 +17,7 @@ export interface Env {
   // Instellingen (wrangler.jsonc > vars)
   PERPLEXITY_PRESET?: string;
   GRAPH_API_VERSION?: string;
+  MAX_MESSAGES_PER_HOUR?: string;
 
   // Kleine opslag waarmee de bot dubbel bezorgde berichten herkent
   SEEN_MESSAGES?: DurableObjectNamespace<SeenMessages>;
@@ -33,6 +34,7 @@ export const REQUIRED_SECRETS = [
 /** Standaardinstellingen als er niets in wrangler.jsonc staat. */
 export const DEFAULT_PERPLEXITY_PRESET = "low";
 export const DEFAULT_GRAPH_API_VERSION = "v26.0";
+export const DEFAULT_MAX_MESSAGES_PER_HOUR = 10;
 
 /** Namen van geheimen die nog niet (of leeg) zijn ingesteld. Nooit de waarden zelf. */
 export function missingSecrets(env: Env): string[] {
@@ -48,4 +50,10 @@ export function perplexityPreset(env: Env): string {
 
 export function graphApiVersion(env: Env): string {
   return env.GRAPH_API_VERSION?.trim() || DEFAULT_GRAPH_API_VERSION;
+}
+
+/** Maximaal aantal berichten per afzender per uur; 0 = geen limiet. Bij een onleesbare waarde geldt de standaard. */
+export function maxMessagesPerHour(env: Env): number {
+  const value = String(env.MAX_MESSAGES_PER_HOUR ?? "").trim();
+  return /^\d{1,6}$/.test(value) ? Number(value) : DEFAULT_MAX_MESSAGES_PER_HOUR;
 }

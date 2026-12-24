@@ -16,6 +16,10 @@ export const ONLY_TEXT =
   "Sorry, ik kan alleen tekst checken, geen foto's, video's of spraakberichten. " +
   "Typ of plak de bewering als tekst, dan zoek ik het voor je uit.";
 
+/** Te veel berichten in een uur. De bot stuurt dit een keer en zwijgt daarna tot het uur voorbij is. */
+export const LIMIT_REPLY =
+  "Je hebt het maximale aantal berichten voor dit uur bereikt. Probeer het over een uur nog eens.";
+
 /** De AI-check duurde langer dan 20 seconden. */
 export const TIMEOUT_REPLY =
   "Sorry, het checken duurde te lang. Probeer het over een paar minuten nog eens.";

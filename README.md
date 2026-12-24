@@ -1,8 +1,14 @@
 # Factcheckbot
 
-Een Nederlandstalige WhatsApp-bot die beweringen checkt. Iemand stuurt een twijfelachtig bericht naar het WhatsApp-nummer van de bot. De bot laat een AI (Perplexity) op internet zoeken en stuurt één antwoord terug: een oordeel, een korte uitleg en de bronnen.
+**Een Nederlandstalige WhatsApp-bot die berichten op juistheid controleert.**
 
-De bot draait gratis op Cloudflare Workers. Elke wijziging die in de `main`-branch van deze repository komt, zet Cloudflare vanzelf online.
+> Status: de eerste versie is gebouwd en getest met nagemaakte berichten, nog niet met een echt WhatsApp-bericht. Zie [Wat jij nog moet doen](#wat-jij-nog-moet-doen).
+
+## Het idee
+
+In familie- en vriendengroepen gaan veel berichten rond die niet kloppen: nepnieuws, oude foto's in een nieuwe context, verzonnen cijfers. De meeste mensen hebben geen tijd of zin om dat uit te zoeken. Met de Factcheckbot stuur je de tekst van zo'n bericht door naar één WhatsApp-nummer. De bot laat een AI (Perplexity) op internet zoeken en stuurt één antwoord terug: een oordeel, een korte uitleg en de bronnen.
+
+De bot draait op Cloudflare Workers (gratis). Voor de AI-checks betaal je per keer bij Perplexity. Elke wijziging die in de `main`-branch van deze repository komt, zet Cloudflare vanzelf online.
 
 ## Wat de bot doet
 
@@ -25,6 +31,8 @@ De bot draait gratis op Cloudflare Workers. Elke wijziging die in de `main`-bran
 - **Groet of bericht zonder bewering** (zoals "Hoi" of "Hoe werkt dit?"): de bot legt in twee zinnen uit hoe hij werkt.
 - **Terwijl de AI zoekt**, ziet de gebruiker "aan het typen…".
 - **Duurt de check langer dan 20 seconden**, dan stuurt de bot een kort excuusbericht.
+- **Geen bronnen gevonden:** dan geeft de bot geen oordeel, maar zegt hij dat het niet te controleren is.
+- **Meer dan 10 berichten in een uur:** de bot meldt één keer dat het maximum is bereikt en reageert daarna niet meer tot het uur voorbij is.
 - **Reactie-emoji's** op een antwoord negeert de bot.
 
 ## Wat jij nog moet doen
@@ -41,7 +49,7 @@ Doe deze stappen in deze volgorde. Op een laptop of pc gaat het het makkelijkst.
 
 ### Stap 0: de pull request samenvoegen
 
-Voeg de pull request met de eerste versie samen (**Merge**) in de GitHub-app of op github.com. Pas dan staat de code in `main` en kan Cloudflare hem online zetten.
+Voeg de pull request met de code samen (**Merge**) in de GitHub-app of op github.com. Pas dan staat de code in `main` en kan Cloudflare hem online zetten.
 
 ### Stap 1: Perplexity
 
@@ -103,6 +111,7 @@ Deze staan in `wrangler.jsonc`, onder `vars`. Pas je ze aan in `main` (zelf op g
 | --- | --- | --- |
 | `PERPLEXITY_PRESET` | `low` | Hoe grondig de AI zoekt. Krijg je vaak het excuusbericht dat het checken te lang duurde? Zet hem dan op `fast`. |
 | `GRAPH_API_VERSION` | `v26.0` | Versie van de WhatsApp Cloud API. Alleen aanpassen als Meta een versie uitfaseert. |
+| `MAX_MESSAGES_PER_HOUR` | `10` | Maximaal aantal berichten per persoon per uur. Zo kan niemand je tegoed bij Perplexity opmaken. `0` = geen limiet. |
 
 ## Dubbele berichten
 
@@ -110,11 +119,16 @@ Meta stuurt hetzelfde bericht soms twee keer. Om dubbele antwoorden te voorkomen
 
 **Je hoeft hiervoor niets in te stellen.** Cloudflare maakt de opslag zelf aan bij de eerste deploy, en hij valt ruim binnen het gratis plan. Er staat alleen een onherkenbare code (hash) van het bericht-ID in, nooit de tekst of het telefoonnummer. Na twee dagen wordt de code weer verwijderd.
 
-## Privacy
+## Beveiliging en privacy
 
+- **Geen geheimen in de code:** sleutels en tokens staan alleen bij Cloudflare. `.gitignore` houdt `.env` en `.dev.vars` tegen.
+- **Alleen echte berichten van WhatsApp:** elk bericht wordt gecontroleerd met de handtekening van Meta (`X-Hub-Signature-256`).
 - De bot slaat de inhoud van berichten nergens op.
+- Voor de limiet per uur bewaart de bot een teller per afzender, onder een code in plaats van het telefoonnummer. Die code is zonder je `META_APP_SECRET` niet terug te rekenen. De teller wordt binnen ongeveer een halve dag verwijderd.
 - In de logs staan alleen gebeurtenissen, aantallen, statuscodes en korte hints. Nooit berichtteksten, telefoonnummers, gebruikers-ID's of bericht-ID's. Een test controleert dit.
 - Om een bericht te checken, gaat het langs **Meta** (WhatsApp), **Cloudflare** (waar de bot draait) en **Perplexity** (de AI). Zet dat in je privacyverklaring voordat je de bot openbaar maakt.
+
+Zie ook [SECURITY.md](SECURITY.md).
 
 ## Als het niet werkt
 
@@ -130,6 +144,7 @@ Kijk eerst op het adres van je Worker of alle vijf de geheimen zijn ingesteld. K
 | `reply_failed` met code `190` of status `401` | de WhatsApp-token is ongeldig of verlopen | maak een nieuwe token (stap 2) en vul hem opnieuw in |
 | `ai_error` | de AI-check ging mis | volg de hint, bijvoorbeeld een verkeerde sleutel of geen tegoed |
 | `ai_timeout` | de AI deed er langer dan 20 seconden over | zet `PERPLEXITY_PRESET` op `fast` |
+| `limit_reached` of `over_limit` | iemand stuurde te veel berichten in een uur | normaal; aanpassen kan met `MAX_MESSAGES_PER_HOUR` |
 | geen enkele regel bij een bericht | Meta stuurt niets door | controleer stap 5: webhookadres en het veld `messages` |
 
 Plak een foutmelding of een raar antwoord gerust in een Claude Code-sessie; dat is meestal de snelste weg.
@@ -157,6 +172,19 @@ npm run dev        # lokaal draaien; zet eerst de geheimen in .dev.vars (zie .de
 | `src/reply.ts` | vaste teksten en de opmaak van het antwoord (max. 900 tekens) |
 | `src/whatsapp.ts` | verstuurt berichten en 'aan het typen…' via de WhatsApp Cloud API |
 | `src/seen-messages.ts`, `src/dedup.ts` | herkennen dubbel bezorgde berichten |
+| `src/limit.ts` | limiet per afzender per uur |
 | `test/` | tests met nepberichten van Meta en nepantwoorden van Perplexity |
 
 De AI is de Perplexity **Agent API** (`POST https://api.perplexity.ai/v1/agent`), niet de oude Sonar API. De bronnen komen altijd uit het output-item `search_results`, nooit uit de tekst van de AI, zodat er geen verzonnen links in een antwoord kunnen komen.
+
+## Roadmap
+
+- [x] Webhook opzetten en echtheid van berichten controleren
+- [x] Beweringen herkennen in een doorgestuurd bericht
+- [x] Bronnen zoeken
+- [x] Antwoord in eenvoudig Nederlands met bronnen
+- [x] Limiet per gebruiker
+- [ ] Online zetten en testen met een echt WhatsApp-bericht
+- [ ] Testen met een kleine groep
+
+Gemaakt door Freddy den Haan, [portfolio](https://freed-cloud.github.io/)

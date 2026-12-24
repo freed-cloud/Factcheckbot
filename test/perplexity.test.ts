@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildInput, cleanUrl, MAX_INPUT_CHARS, parseAgentResponse, parseAnswerText } from "../src/perplexity";
+import { buildInput, cleanUrl, MAX_INPUT_CHARS, NO_SOURCES_EXPLANATION, parseAgentResponse, parseAnswerText } from "../src/perplexity";
 import { agentResponse, FALSE_CLAIM_ANSWER, SEARCH_RESULTS } from "./helpers";
 
 describe("antwoord van Perplexity lezen", () => {
@@ -63,6 +63,11 @@ describe("antwoord van Perplexity lezen", () => {
     expect(result).toEqual({ verdict: "unverifiable", explanation: "Niets gevonden.", sources: [] });
   });
 
+  it.each(["Klopt", "Klopt niet", "Deels waar"])("geeft zonder bronnen geen oordeel (%s)", (verdict) => {
+    const result = parseAgentResponse(agentResponse(`OORDEEL: ${verdict}\nUITLEG: Dat weet ik zeker.`, []));
+    expect(result).toEqual({ verdict: "unverifiable", explanation: NO_SOURCES_EXPLANATION, sources: [] });
+  });
+
   it("geeft null als er geen tekst is", () => {
     expect(parseAgentResponse({ status: "failed", output: [] })).toBeNull();
     expect(parseAgentResponse("onzin")).toBeNull();
@@ -79,9 +84,33 @@ describe("de tekst van de AI lezen", () => {
     ["**OORDEEL:** Klopt niet", "false"],
     ["Oordeel: *Deels waar*", "mixed"],
     ["- OORDEEL: klopt.", "true"],
+    ["OORDEEL: Klopt, het RIVM bevestigt dit", "true"],
+    ["OORDEEL: Klopt helemaal niet", "false"],
+    ["OORDEEL: Klopt (nog) niet", "false"],
+    ["OORDEEL: Onjuist", "false"],
+    ["OORDEEL: Klopt niet. Er is geen bewijs", "false"],
+    ["OORDEEL: Klopt deels", "mixed"],
+    ["OORDEEL: Klopt gedeeltelijk", "mixed"],
+    ["OORDEEL: Klopt niet helemaal", "mixed"],
+    ["OORDEEL: Niet helemaal waar", "mixed"],
+    ["OORDEEL: Grotendeels waar", "mixed"],
   ])("%s → %s", (line, verdict) => {
     expect(parseAnswerText(`${line}\nUITLEG: Uitleg.`)?.verdict).toBe(verdict);
   });
+
+  it.each(["Klopt waarschijnlijk niet", "Klopt, maar niet voor iedereen", "Geen bewijs dat dit klopt", "Waarschijnlijk waar"])(
+    "geeft bij twijfel geen oordeel: %s",
+    (verdict) => {
+      expect(parseAnswerText(`OORDEEL: ${verdict}\nUITLEG: Uitleg.`)).toBeNull();
+    },
+  );
+
+  it.each(["Waar het bericht vandaan komt is onduidelijk.", "Klopt dit bericht? Nee, het is verzonnen."])(
+    "ziet een gewone zin niet aan voor een oordeel: %s",
+    (text) => {
+      expect(parseAnswerText(text)).toBeNull();
+    },
+  );
 
   it("vindt de uitleg ook op dezelfde regel als het oordeel", () => {
     expect(parseAnswerText("OORDEEL: Klopt niet UITLEG: Het is anders [web:1].")).toMatchObject({

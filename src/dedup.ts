@@ -2,7 +2,7 @@ import type { Env } from "./env";
 import { errorName, log } from "./log";
 
 /** Naam van de ene opslag waarin alle bericht-codes staan. */
-const STORE_NAME = "whatsapp-message-ids";
+export const SEEN_STORE_NAME = "whatsapp-message-ids";
 
 /**
  * Geeft true als dit bericht voor het eerst binnenkomt en false als Meta het
@@ -14,7 +14,7 @@ export async function isFirstDelivery(env: Env, messageId: string): Promise<bool
   if (!namespace) return true;
   try {
     const key = await sha256Hex(messageId);
-    const store = namespace.get(namespace.idFromName(STORE_NAME));
+    const store = namespace.get(namespace.idFromName(SEEN_STORE_NAME));
     return await store.firstTime(key);
   } catch (error) {
     log("dedup_unavailable", { error: errorName(error) }, "warn");

@@ -1,9 +1,10 @@
 import { isFirstDelivery } from "./dedup";
 import type { Env } from "./env";
 import { isGreetingOrHelp } from "./greeting";
+import { checkLimit } from "./limit";
 import { errorName, log, type LogDetails } from "./log";
 import { AiError, AiTimeoutError, aiErrorHint, checkClaim } from "./perplexity";
-import { ERROR_REPLY, formatCheckReply, HOW_IT_WORKS, ONLY_TEXT, TIMEOUT_REPLY } from "./reply";
+import { ERROR_REPLY, formatCheckReply, HOW_IT_WORKS, LIMIT_REPLY, ONLY_TEXT, TIMEOUT_REPLY } from "./reply";
 import type { IncomingMessage } from "./webhook";
 import { describeWhatsAppError, type Recipient, replyTarget, sendText, showTypingIndicator } from "./whatsapp";
 
@@ -34,7 +35,7 @@ export interface BotOptions {
 
 /**
  * Handelt één binnenkomend bericht af en stuurt precies één antwoord terug
- * (of niets, bij een reactie-emoji of een dubbel bezorgd bericht).
+ * (of niets, bij een reactie-emoji, een dubbel bezorgd bericht of ver over de limiet).
  */
 export async function handleMessage(message: IncomingMessage, env: Env, options: BotOptions = {}): Promise<void> {
   const recipient = replyTarget(message);
@@ -48,6 +49,19 @@ export async function handleMessage(message: IncomingMessage, env: Env, options:
     return;
   }
 
+  if (message.type !== "text" && message.type !== "request_welcome" && !NON_TEXT_TYPES.has(message.type)) {
+    // Bijvoorbeeld een reactie-emoji op een eerder antwoord: daar reageren we niet op.
+    log("message_type_ignored", { type: message.type });
+    return;
+  }
+
+  const limit = await checkLimit(env, message);
+  if (limit !== "ok") {
+    log(limit, { hint: "aan te passen met MAX_MESSAGES_PER_HOUR" }, "warn");
+    if (limit === "limit_reached") await reply(env, recipient, LIMIT_REPLY, "limit");
+    return;
+  }
+
   if (message.type === "request_welcome") {
     await reply(env, recipient, HOW_IT_WORKS, "welcome");
     return;
@@ -56,12 +70,6 @@ export async function handleMessage(message: IncomingMessage, env: Env, options:
     await reply(env, recipient, ONLY_TEXT, "only_text");
     return;
   }
-  if (message.type !== "text") {
-    // Bijvoorbeeld een reactie-emoji op een eerder antwoord: daar reageren we niet op.
-    log("message_type_ignored", { type: message.type });
-    return;
-  }
-
   const text = message.text?.trim() ?? "";
   if (!text || isGreetingOrHelp(text)) {
     await reply(env, recipient, HOW_IT_WORKS, "how_it_works");

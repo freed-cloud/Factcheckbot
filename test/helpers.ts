@@ -68,7 +68,10 @@ export function fakeSeenMessagesNamespace(): DurableObjectNamespace<SeenMessages
   const { store } = seenMessagesWithStorage();
   return {
     idFromName: (name: string) => ({ name }),
-    get: () => ({ firstTime: (key: string) => store.firstTime(key) }),
+    get: () => ({
+      firstTime: (key: string) => store.firstTime(key),
+      countMessage: (key: string, max: number) => store.countMessage(key, max),
+    }),
   } as unknown as DurableObjectNamespace<SeenMessages>;
 }
 
