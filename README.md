@@ -32,6 +32,8 @@ De bot draait op Cloudflare Workers (gratis). Voor de AI-checks betaal je per ke
 - **Terwijl de AI zoekt**, ziet de gebruiker "aan het typen…".
 - **Duurt de check langer dan 20 seconden**, dan stuurt de bot een kort excuusbericht.
 - **Geen bronnen gevonden:** dan geeft de bot geen oordeel, maar zegt hij dat het niet te controleren is.
+- **Noemt de uitleg geen bron:** dan staat er "Gevonden bij het zoeken (niet genoemd in de uitleg)" in plaats van "Bronnen". Je ziet dus dat die pagina's niet als bewijs zijn gebruikt.
+- **Storing bij WhatsApp:** de bot probeert het antwoord nog één keer te versturen, als dat binnen de 30 seconden van Cloudflare past.
 - **Meer dan 10 berichten in een uur:** de bot meldt één keer dat het maximum is bereikt en reageert daarna niet meer tot het uur voorbij is.
 - **Reactie-emoji's** op een antwoord negeert de bot.
 
@@ -142,6 +144,7 @@ Kijk eerst op het adres van je Worker of alle vijf de geheimen zijn ingesteld. K
 | `other_number_ignored` | bericht voor een ander WhatsApp-nummer | controleer `WHATSAPP_PHONE_NUMBER_ID` |
 | `reply_failed` met code `131030` | je nummer staat niet in de lijst met testontvangers | voeg het toe bij **API Setup** |
 | `reply_failed` met code `190` of status `401` | de WhatsApp-token is ongeldig of verlopen | maak een nieuwe token (stap 2) en vul hem opnieuw in |
+| `reply_retry` | WhatsApp had een storing; de bot stuurt het antwoord nog één keer | niets, tenzij er daarna `reply_failed` staat |
 | `ai_error` | de AI-check ging mis | volg de hint, bijvoorbeeld een verkeerde sleutel of geen tegoed |
 | `ai_timeout` | de AI deed er langer dan 20 seconden over | zet `PERPLEXITY_PRESET` op `fast` |
 | `limit_reached` of `over_limit` | iemand stuurde te veel berichten in een uur | normaal; aanpassen kan met `MAX_MESSAGES_PER_HOUR` |
@@ -187,4 +190,4 @@ De AI is de Perplexity **Agent API** (`POST https://api.perplexity.ai/v1/agent`)
 - [ ] Online zetten en testen met een echt WhatsApp-bericht
 - [ ] Testen met een kleine groep
 
-Gemaakt door Freddy den Haan, [portfolio](https://freed-cloud.github.io/)
+Gemaakt door Freddy den Haan, [portfolio](https://freddydenhaan.com/)

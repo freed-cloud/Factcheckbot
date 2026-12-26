@@ -34,6 +34,12 @@ const VERDICT_LABELS: Record<Exclude<Verdict, "no_claim">, string> = {
   unverifiable: "❔ Niet te controleren",
 };
 
+/** Kopje boven bronnen waar de uitleg naar verwijst. */
+export const SOURCES_HEADING = "Bronnen";
+
+/** Kopje als de uitleg geen bron noemt: dan zijn het alleen gevonden pagina's, geen bewijs. */
+export const FOUND_HEADING = "Gevonden bij het zoeken (niet genoemd in de uitleg)";
+
 /** Kortste uitleg die we nog zinvol vinden voordat we een bron laten vallen. */
 const MIN_EXPLANATION_LENGTH = 120;
 
@@ -42,7 +48,7 @@ const MIN_EXPLANATION_LENGTH = 120;
  *
  *   Oordeel: ...
  *   Uitleg: twee tot vier zinnen
- *   Bronnen: twee of drie links
+ *   Bronnen: hooguit drie links (of "Gevonden bij het zoeken" als de uitleg geen bron noemt)
  *   Automatische AI-check, kan fouten bevatten.
  *
  * Het antwoord is nooit langer dan 900 tekens. Past het niet, dan valt eerst de
@@ -51,32 +57,33 @@ const MIN_EXPLANATION_LENGTH = 120;
 export function formatCheckReply(result: CheckResult): string {
   const label = VERDICT_LABELS[result.verdict === "no_claim" ? "unverifiable" : result.verdict];
   const explanation = result.explanation.trim() || "Er is geen uitleg beschikbaar.";
+  const heading = result.sourcesCited ? SOURCES_HEADING : FOUND_HEADING;
   const available = Math.min(3, result.sources.length);
   const preferred = Math.min(2, available);
 
   // 1. Volledige uitleg, met zoveel mogelijk bronnen (minstens twee als die er zijn).
   for (let count = available; count >= preferred; count--) {
     const sources = result.sources.slice(0, count);
-    if (build(label, explanation, sources).length <= MAX_REPLY_LENGTH) {
-      return build(label, explanation, sources);
+    if (build(label, explanation, heading, sources).length <= MAX_REPLY_LENGTH) {
+      return build(label, explanation, heading, sources);
     }
   }
 
   // 2. Past niet: uitleg inkorten, en alleen bij extreem lange links een bron laten vallen.
   for (let count = preferred; count >= 0; count--) {
     const sources = result.sources.slice(0, count);
-    const room = MAX_REPLY_LENGTH - build(label, "", sources).length;
+    const room = MAX_REPLY_LENGTH - build(label, "", heading, sources).length;
     if (room >= MIN_EXPLANATION_LENGTH || count === 0) {
-      return limit(build(label, shorten(explanation, room), sources));
+      return limit(build(label, shorten(explanation, room), heading, sources));
     }
   }
-  return limit(build(label, shorten(explanation, MIN_EXPLANATION_LENGTH), []));
+  return limit(build(label, shorten(explanation, MIN_EXPLANATION_LENGTH), heading, []));
 }
 
-function build(label: string, explanation: string, sources: Source[]): string {
+function build(label: string, explanation: string, heading: string, sources: Source[]): string {
   const sourceBlock =
     sources.length > 0
-      ? `*Bronnen:*\n${sources.map((source, index) => `${index + 1}. ${source.url}`).join("\n")}`
+      ? `*${heading}:*\n${sources.map((source, index) => `${index + 1}. ${source.url}`).join("\n")}`
       : "*Bronnen:* geen gevonden";
   return [`*Oordeel:* ${label}`, `*Uitleg:* ${explanation}`, sourceBlock, `_${CLOSING_LINE}_`].join("\n\n");
 }

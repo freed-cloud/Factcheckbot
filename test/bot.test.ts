@@ -79,6 +79,63 @@ describe("als WhatsApp een fout geeft", () => {
     );
   });
 
+  /** WhatsApp geeft bij het antwoord eerst deze fouten, daarna lukt het. */
+  const failingAnswers = (...failures: (() => Response)[]) => (body: Record<string, unknown>): Response => {
+    const failure = body.type === "text" ? failures.shift() : undefined;
+    return failure ? failure() : Response.json({ messages: [{ id: "wamid.ANTWOORD" }] });
+  };
+  const outage = () => Response.json({ error: { code: 131000 } }, { status: 500 });
+
+  it.each([500, 503, 429])("stuurt het antwoord nog één keer bij een tijdelijke fout (%s)", async (status) => {
+    const internet = fakeInternet(
+      undefined,
+      failingAnswers(() => Response.json({ error: { code: 2 } }, { status })),
+    );
+    await handleMessage(message, testEnv(), { retryPauseMs: 0 });
+    const [first, second, ...rest] = internet.sentTexts();
+    expect(rest).toEqual([]);
+    expect(second).toBe(first);
+    expect(internet.perplexity).toHaveLength(1);
+    const events = logEvents(logs());
+    expect(events).toContainEqual(expect.objectContaining({ event: "reply_retry", status }));
+    expect(events).toContainEqual(expect.objectContaining({ event: "reply_sent", attempt: 2 }));
+  });
+
+  it("stopt na de tweede keer", async () => {
+    const internet = fakeInternet(undefined, failingAnswers(outage, outage, outage));
+    await handleMessage(message, testEnv(), { retryPauseMs: 0 });
+    expect(internet.sentTexts()).toHaveLength(2);
+    expect(logEvents(logs())).toContainEqual(expect.objectContaining({ event: "reply_failed", attempt: 2 }));
+  });
+
+  it("stuurt niet opnieuw bij een verlopen token", async () => {
+    const internet = fakeInternet(
+      undefined,
+      failingAnswers(() => Response.json({ error: { code: 190 } }, { status: 401 })),
+    );
+    await handleMessage(message, testEnv(), { retryPauseMs: 0 });
+    expect(internet.sentTexts()).toHaveLength(1);
+  });
+
+  it("stuurt niet opnieuw als Meta niet op tijd antwoordt, want dan kan het bericht dubbel komen", async () => {
+    const internet = fakeInternet(
+      undefined,
+      failingAnswers(() => {
+        throw new DOMException("Te laat", "TimeoutError");
+      }),
+    );
+    await handleMessage(message, testEnv(), { retryPauseMs: 0 });
+    expect(internet.sentTexts()).toHaveLength(1);
+    expect(logEvents(logs())).toContainEqual(expect.objectContaining({ event: "reply_failed" }));
+  });
+
+  it("stuurt niet opnieuw als de tijd van Cloudflare bijna op is", async () => {
+    const internet = fakeInternet(undefined, failingAnswers(outage));
+    await handleMessage(message, testEnv(), { retryPauseMs: 0, totalTimeMs: 1_000 });
+    expect(internet.sentTexts()).toHaveLength(1);
+    expect(logEvents(logs())).toContainEqual(expect.objectContaining({ event: "reply_failed" }));
+  });
+
   it("gaat door met de check als 'aan het typen…' niet lukt", async () => {
     let calls = 0;
     const internet = fakeInternet(undefined, () => {

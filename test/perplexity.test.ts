@@ -14,6 +14,7 @@ describe("antwoord van Perplexity lezen", () => {
         { url: "https://nieuwscheckers.nl/5g-veroorzaakt-geen-corona/", title: "5G veroorzaakt geen corona | Nieuwscheckers" },
         { url: "https://www.rivm.nl/5g-en-gezondheid", title: "5G en gezondheid | RIVM" },
       ],
+      sourcesCited: true,
     });
   });
 
@@ -32,12 +33,17 @@ describe("antwoord van Perplexity lezen", () => {
     ]);
   });
 
-  it("vult aan tot twee bronnen als de uitleg er maar één noemt", () => {
+  it("toont alleen de bron die de uitleg noemt, zonder aan te vullen", () => {
     const result = parseAgentResponse(agentResponse("OORDEEL: Klopt niet\nUITLEG: Onjuist [web:3]."));
-    expect(result?.sources.map((source) => source.url)).toEqual([
-      "https://nos.nl/artikel/2331234-5g-masten",
-      "https://www.rivm.nl/5g-en-gezondheid",
-    ]);
+    expect(result?.sources.map((source) => source.url)).toEqual(["https://nos.nl/artikel/2331234-5g-masten"]);
+    expect(result?.sourcesCited).toBe(true);
+  });
+
+  it.each(["Onjuist.", "Onjuist [web:99]."])("merkt het als de uitleg geen bestaande bron noemt: %s", (uitleg) => {
+    const result = parseAgentResponse(agentResponse(`OORDEEL: Klopt niet\nUITLEG: ${uitleg}`));
+    expect(result?.verdict).toBe("false");
+    expect(result?.sources).toHaveLength(2);
+    expect(result?.sourcesCited).toBe(false);
   });
 
   it("geeft nooit meer dan drie bronnen", () => {
@@ -60,12 +66,12 @@ describe("antwoord van Perplexity lezen", () => {
 
   it("geeft een lege bronnenlijst als er geen zoekresultaten zijn", () => {
     const result = parseAgentResponse(agentResponse("OORDEEL: Niet te controleren\nUITLEG: Niets gevonden.", []));
-    expect(result).toEqual({ verdict: "unverifiable", explanation: "Niets gevonden.", sources: [] });
+    expect(result).toEqual({ verdict: "unverifiable", explanation: "Niets gevonden.", sources: [], sourcesCited: false });
   });
 
   it.each(["Klopt", "Klopt niet", "Deels waar"])("geeft zonder bronnen geen oordeel (%s)", (verdict) => {
     const result = parseAgentResponse(agentResponse(`OORDEEL: ${verdict}\nUITLEG: Dat weet ik zeker.`, []));
-    expect(result).toEqual({ verdict: "unverifiable", explanation: NO_SOURCES_EXPLANATION, sources: [] });
+    expect(result).toEqual({ verdict: "unverifiable", explanation: NO_SOURCES_EXPLANATION, sources: [], sourcesCited: false });
   });
 
   it("geeft null als er geen tekst is", () => {

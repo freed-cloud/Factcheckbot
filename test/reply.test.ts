@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CheckResult } from "../src/perplexity";
-import { CLOSING_LINE, formatCheckReply, HOW_IT_WORKS, MAX_REPLY_LENGTH, ONLY_TEXT, shorten } from "../src/reply";
+import { CLOSING_LINE, FOUND_HEADING, formatCheckReply, HOW_IT_WORKS, MAX_REPLY_LENGTH, ONLY_TEXT, shorten } from "../src/reply";
 
 const result: CheckResult = {
   verdict: "false",
@@ -10,6 +10,7 @@ const result: CheckResult = {
     { url: "https://www.rivm.nl/5g-en-gezondheid" },
     { url: "https://nos.nl/artikel/2331234-5g-masten" },
   ],
+  sourcesCited: true,
 };
 
 describe("opmaak van het antwoord", () => {
@@ -45,6 +46,7 @@ describe("opmaak van het antwoord", () => {
       verdict: "mixed",
       explanation: "Dit is een lange zin met uitleg over de bewering. ".repeat(40),
       sources: [{ url: longUrl(1) }, { url: longUrl(2) }, { url: longUrl(3) }],
+      sourcesCited: true,
     });
     expect(reply.length).toBeLessThanOrEqual(MAX_REPLY_LENGTH);
     expect(reply).toContain(longUrl(1));
@@ -66,8 +68,14 @@ describe("opmaak van het antwoord", () => {
     expect(reply).not.toContain("3. https://");
   });
 
+  it("noemt gevonden pagina's geen bronnen als de uitleg er niet naar verwijst", () => {
+    const reply = formatCheckReply({ ...result, sourcesCited: false });
+    expect(reply).not.toContain("*Bronnen:*");
+    expect(reply).toContain(`*${FOUND_HEADING}:*\n1. https://nieuwscheckers.nl/`);
+  });
+
   it("meldt het als er geen bronnen zijn", () => {
-    const reply = formatCheckReply({ verdict: "unverifiable", explanation: "Niets gevonden.", sources: [] });
+    const reply = formatCheckReply({ verdict: "unverifiable", explanation: "Niets gevonden.", sources: [], sourcesCited: false });
     expect(reply).toContain("*Bronnen:* geen gevonden");
   });
 

@@ -6,13 +6,30 @@ import { errorName, log, type LogDetails } from "./log";
 import { AiError, AiTimeoutError, aiErrorHint, checkClaim } from "./perplexity";
 import { ERROR_REPLY, formatCheckReply, HOW_IT_WORKS, LIMIT_REPLY, ONLY_TEXT, TIMEOUT_REPLY } from "./reply";
 import type { IncomingMessage } from "./webhook";
-import { describeWhatsAppError, type Recipient, replyTarget, sendText, showTypingIndicator } from "./whatsapp";
+import {
+  describeWhatsAppError,
+  isTemporaryWhatsAppError,
+  type Recipient,
+  replyTarget,
+  SEND_TIMEOUT_MS,
+  sendText,
+  showTypingIndicator,
+} from "./whatsapp";
 
 /**
  * De AI-check stopt na 20 seconden. Cloudflare geeft de bot in totaal 30 seconden na het
  * antwoord aan Meta; zo blijft er tijd over om het antwoord te versturen (hooguit 6 seconden).
  */
 export const AI_TIMEOUT_MS = 20_000;
+
+/** Zo lang mag een bericht in totaal duren, iets minder dan de 30 seconden van Cloudflare. */
+export const TOTAL_TIME_MS = 28_000;
+
+/** Even wachten voordat een mislukt antwoord opnieuw wordt verstuurd. */
+const RETRY_PAUSE_MS = 1_000;
+
+/** Is er na de pauze minder tijd over dan dit, dan heeft opnieuw versturen geen zin. */
+const MIN_RETRY_TIME_MS = 2_000;
 
 /** Berichten zonder tekst: daarop zegt de bot dat hij alleen tekst kan checken. */
 const NON_TEXT_TYPES = new Set([
@@ -31,6 +48,10 @@ export interface BotOptions {
   aiTimeoutMs?: number;
   /** Alleen voor tests: een vaste datum. */
   now?: () => Date;
+  /** Alleen voor tests: een kortere pauze voor het opnieuw versturen. */
+  retryPauseMs?: number;
+  /** Alleen voor tests: minder tijd in totaal. */
+  totalTimeMs?: number;
 }
 
 /**
@@ -38,6 +59,10 @@ export interface BotOptions {
  * (of niets, bij een reactie-emoji, een dubbel bezorgd bericht of ver over de limiet).
  */
 export async function handleMessage(message: IncomingMessage, env: Env, options: BotOptions = {}): Promise<void> {
+  const timing: ReplyTiming = {
+    deadline: Date.now() + (options.totalTimeMs ?? TOTAL_TIME_MS),
+    pauseMs: options.retryPauseMs ?? RETRY_PAUSE_MS,
+  };
   const recipient = replyTarget(message);
   if (!recipient) {
     log("message_without_sender", { type: message.type }, "warn");
@@ -58,21 +83,21 @@ export async function handleMessage(message: IncomingMessage, env: Env, options:
   const limit = await checkLimit(env, message);
   if (limit !== "ok") {
     log(limit, { hint: "aan te passen met MAX_MESSAGES_PER_HOUR" }, "warn");
-    if (limit === "limit_reached") await reply(env, recipient, LIMIT_REPLY, "limit");
+    if (limit === "limit_reached") await reply(env, recipient, LIMIT_REPLY, "limit", timing);
     return;
   }
 
   if (message.type === "request_welcome") {
-    await reply(env, recipient, HOW_IT_WORKS, "welcome");
+    await reply(env, recipient, HOW_IT_WORKS, "welcome", timing);
     return;
   }
   if (NON_TEXT_TYPES.has(message.type)) {
-    await reply(env, recipient, ONLY_TEXT, "only_text");
+    await reply(env, recipient, ONLY_TEXT, "only_text", timing);
     return;
   }
   const text = message.text?.trim() ?? "";
   if (!text || isGreetingOrHelp(text)) {
-    await reply(env, recipient, HOW_IT_WORKS, "how_it_works");
+    await reply(env, recipient, HOW_IT_WORKS, "how_it_works", timing);
     return;
   }
 
@@ -108,15 +133,36 @@ export async function handleMessage(message: IncomingMessage, env: Env, options:
   }
 
   await typing; // zodat 'aan het typen…' nooit pas na het antwoord verschijnt
-  await reply(env, recipient, answer, kind);
+  await reply(env, recipient, answer, kind, timing);
 }
 
-async function reply(env: Env, recipient: Recipient, body: string, kind: string): Promise<void> {
+interface ReplyTiming {
+  /** Tot dit tijdstip mag de bot met dit bericht bezig zijn. */
+  deadline: number;
+  pauseMs: number;
+}
+
+/** Stuurt het antwoord. Heeft Meta een storing, dan nog één keer, als daar tijd voor is. */
+async function reply(env: Env, recipient: Recipient, body: string, kind: string, timing: ReplyTiming): Promise<void> {
   try {
     await sendText(env, recipient, body);
     log("reply_sent", { kind, length: body.length });
+    return;
   } catch (error) {
-    log("reply_failed", { kind, ...describeWhatsAppError(error) }, "error");
+    const timeLeft = timing.deadline - Date.now() - timing.pauseMs;
+    if (!isTemporaryWhatsAppError(error) || timeLeft < MIN_RETRY_TIME_MS) {
+      log("reply_failed", { kind, ...describeWhatsAppError(error) }, "error");
+      return;
+    }
+    log("reply_retry", { kind, ...describeWhatsAppError(error) }, "warn");
+  }
+
+  await new Promise((resolve) => setTimeout(resolve, timing.pauseMs));
+  try {
+    await sendText(env, recipient, body, Math.min(SEND_TIMEOUT_MS, timing.deadline - Date.now()));
+    log("reply_sent", { kind, length: body.length, attempt: 2 });
+  } catch (error) {
+    log("reply_failed", { kind, attempt: 2, ...describeWhatsAppError(error) }, "error");
   }
 }
 

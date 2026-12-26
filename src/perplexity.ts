@@ -7,7 +7,8 @@ export const PERPLEXITY_URL = "https://api.perplexity.ai/v1/agent";
 /** Langere berichten worden ingekort voordat de AI ze krijgt; dat houdt de kosten laag. */
 export const MAX_INPUT_CHARS = 2000;
 const MAX_SOURCES = 3;
-const MIN_SOURCES = 2;
+/** Noemt de uitleg geen enkele bron, dan laat de bot zoveel zoekresultaten zien. */
+const UNCITED_SOURCES = 2;
 const MAX_URL_LENGTH = 300;
 
 export type Verdict = "true" | "mixed" | "false" | "unverifiable" | "no_claim";
@@ -21,6 +22,11 @@ export interface CheckResult {
   verdict: Verdict;
   explanation: string;
   sources: Source[];
+  /**
+   * true: de uitleg verwijst naar deze bronnen. false: de uitleg noemt geen bron, dit zijn
+   * alleen pagina's die de AI bij het zoeken vond. Die mogen niet als bewijs worden getoond.
+   */
+  sourcesCited: boolean;
 }
 
 /** Uitleg als de AI wel een oordeel gaf, maar zonder bronnen. */
@@ -184,12 +190,12 @@ export function parseAgentResponse(data: unknown): CheckResult | null {
   if (!text) return null;
   const answer = parseAnswerText(text);
   if (!answer) return null;
-  const sources = pickSources(answer.citedIds, extractSearchResults(data));
+  const { sources, sourcesCited } = pickSources(answer.citedIds, extractSearchResults(data));
   if (sources.length === 0 && answer.verdict !== "no_claim" && answer.verdict !== "unverifiable") {
     // Zonder bronnen is het oordeel niet na te gaan: dan heeft de AI niet gezocht of niets gevonden.
-    return { verdict: "unverifiable", explanation: NO_SOURCES_EXPLANATION, sources };
+    return { verdict: "unverifiable", explanation: NO_SOURCES_EXPLANATION, sources, sourcesCited };
   }
-  return { verdict: answer.verdict, explanation: answer.explanation, sources };
+  return { verdict: answer.verdict, explanation: answer.explanation, sources, sourcesCited };
 }
 
 function extractAnswerText(data: Record<string, unknown>): string {
@@ -361,11 +367,12 @@ function cleanExplanation(raw: string): string {
 }
 
 /**
- * Kiest twee of drie bronnen. Alleen links uit de zoekresultaten van Perplexity,
+ * Kiest hooguit drie bronnen. Alleen links uit de zoekresultaten van Perplexity,
  * nooit links die de AI zelf in de tekst zet: zo kunnen er geen verzonnen bronnen
- * in het antwoord komen. Eerst de bronnen waar de uitleg naar verwijst.
+ * in het antwoord komen. Verwijst de uitleg naar bronnen, dan alleen die. Aanvullen met
+ * andere zoekresultaten doet de bot niet: die ondersteunen de uitleg misschien helemaal niet.
  */
-function pickSources(citedIds: number[], results: SearchResult[]): Source[] {
+function pickSources(citedIds: number[], results: SearchResult[]): Pick<CheckResult, "sources" | "sourcesCited"> {
   const chosen: Source[] = [];
   const seen = new Set<string>();
   const add = (result: SearchResult | undefined): void => {
@@ -377,11 +384,13 @@ function pickSources(citedIds: number[], results: SearchResult[]): Source[] {
   };
 
   for (const id of citedIds) add(results.find((result) => result.id === id));
+  if (chosen.length > 0) return { sources: chosen, sourcesCited: true };
+
   for (const result of results) {
-    if (chosen.length >= MIN_SOURCES) break;
+    if (chosen.length >= UNCITED_SOURCES) break;
     add(result);
   }
-  return chosen;
+  return { sources: chosen, sourcesCited: false };
 }
 
 /** Alleen http(s)-links, zonder volgcodes (utm_...) en niet absurd lang. */

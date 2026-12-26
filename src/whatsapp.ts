@@ -29,8 +29,25 @@ export function replyTarget(message: IncomingMessage): Recipient | null {
   return null;
 }
 
+/** Zo lang wacht de bot hooguit op WhatsApp bij het versturen van een antwoord. */
+export const SEND_TIMEOUT_MS = 6_000;
+
+/**
+ * Heeft het zin om het antwoord nog een keer te sturen? Alleen bij een storing of drukte bij
+ * Meta. Niet bij een verkeerde token of ontvanger (dat blijft misgaan) en niet als Meta niet
+ * op tijd antwoordde: het bericht kan dan toch zijn aangekomen en zou dubbel komen.
+ */
+export function isTemporaryWhatsAppError(error: unknown): boolean {
+  return error instanceof WhatsAppError && (error.status === 429 || error.status >= 500);
+}
+
 /** Stuurt één tekstbericht via de WhatsApp Cloud API. */
-export async function sendText(env: Env, recipient: Recipient, body: string): Promise<void> {
+export async function sendText(
+  env: Env,
+  recipient: Recipient,
+  body: string,
+  timeoutMs = SEND_TIMEOUT_MS,
+): Promise<void> {
   await postMessage(
     env,
     {
@@ -40,7 +57,7 @@ export async function sendText(env: Env, recipient: Recipient, body: string): Pr
       type: "text",
       text: { preview_url: false, body },
     },
-    6_000,
+    timeoutMs,
   );
 }
 
