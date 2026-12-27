@@ -153,7 +153,8 @@ describe("POST /webhook: berichten", () => {
     const aiCall = internet.perplexity[0]!;
     expect(aiCall.url).toBe(PERPLEXITY_URL);
     expect(aiCall.headers.get("Authorization")).toBe("Bearer test-perplexity-key");
-    expect(aiCall.body.preset).toBe("low");
+    expect(aiCall.body.effort).toBe("low");
+    expect(aiCall.body).not.toHaveProperty("preset"); // oude, verouderde naam
     expect(aiCall.body.instructions).toEqual(expect.stringContaining("Verzin nooit bronnen"));
     expect(aiCall.body.input).toEqual(expect.stringContaining(CLAIM));
 
@@ -252,7 +253,31 @@ describe("POST /webhook: berichten", () => {
   it("gebruikt de ingestelde preset", async () => {
     const internet = fakeInternet();
     await deliver(messagesPayload([textMessage(CLAIM)]), testEnv({ PERPLEXITY_PRESET: "fast" }));
-    expect(internet.perplexity[0]!.body.preset).toBe("fast");
+    expect(internet.perplexity[0]!.body.effort).toBe("fast");
+  });
+
+  it("werkt ook als er bij het kopiëren spaties of regeleinden bij de geheimen kwamen", async () => {
+    const internet = fakeInternet();
+    const env = testEnv();
+    env.WHATSAPP_TOKEN += "\n";
+    env.WHATSAPP_PHONE_NUMBER_ID = ` ${env.WHATSAPP_PHONE_NUMBER_ID} `;
+    env.META_APP_SECRET += " ";
+    env.PERPLEXITY_API_KEY += "\r\n";
+    const { response } = await deliver(messagesPayload([textMessage(CLAIM)]), env);
+    expect(response.status).toBe(200);
+    expect(internet.sentTexts()).toHaveLength(1);
+    expect(internet.whatsapp[0]!.url).toContain(`/${PHONE_NUMBER_ID}/messages`);
+    expect(internet.perplexity[0]!.headers.get("Authorization")).toBe("Bearer test-perplexity-key");
+  });
+
+  it("toont de link uit het bericht zelf nooit als bron", async () => {
+    const link = "https://voorbeeld-hoax.example/5g";
+    const results = [{ id: 1, url: `${link}/?utm_source=perplexity`, title: "Hoax" }];
+    const internet = fakeInternet(() => Response.json(agentResponse("OORDEEL: Klopt\nUITLEG: Het staat er [1].", results)));
+    await deliver(messagesPayload([textMessage(`Lees dit: ${link}!`)]));
+    const [answer] = internet.sentTexts();
+    expect(answer).toContain("Niet te controleren");
+    expect(answer).not.toContain("voorbeeld-hoax");
   });
 
   it("negeert berichten voor een ander WhatsApp-nummer", async () => {

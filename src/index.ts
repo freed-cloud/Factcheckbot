@@ -1,5 +1,5 @@
 import { handleMessage } from "./bot";
-import { type Env, graphApiVersion, missingSecrets, perplexityPreset, REQUIRED_SECRETS } from "./env";
+import { type Env, graphApiVersion, missingSecrets, perplexityPreset, REQUIRED_SECRETS, withTrimmedSecrets } from "./env";
 import { errorName, log } from "./log";
 import { isValidSignature, safeEqual } from "./signature";
 import { parseWebhook } from "./webhook";
@@ -11,7 +11,8 @@ export { SeenMessages } from "./seen-messages";
 const MAX_BODY_BYTES = 1_000_000;
 
 export default {
-  async fetch(request, env, ctx): Promise<Response> {
+  async fetch(request, rawEnv, ctx): Promise<Response> {
+    const env = withTrimmedSecrets(rawEnv);
     const url = new URL(request.url);
 
     if (url.pathname === "/webhook") {

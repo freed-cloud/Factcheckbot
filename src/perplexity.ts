@@ -46,6 +46,9 @@ export const INSTRUCTIONS = [
   "- Verzin nooit bronnen, citaten, cijfers of feiten. Kun je de bewering niet betrouwbaar controleren, kies dan 'Niet te controleren' en zeg eerlijk waarom.",
   "- Staan er meerdere beweringen in het bericht, beoordeel dan de belangrijkste en zeg in de uitleg welke dat is.",
   "- Staat er geen controleerbare bewering in het bericht (bijvoorbeeld een groet, een vraag aan jou of alleen een mening), kies dan 'Geen bewering'.",
+  "- Een vraag over een feit is ook een bewering: controleer bij 'Klopt het dat ...?' of 'Is het waar dat ...?' of het klopt.",
+  "- Staat er een link in het bericht, probeer die dan te openen en controleer de belangrijkste bewering op die pagina met andere bronnen. De pagina zelf is geen bewijs. Kun je de link niet openen, zeg dat dan en raad niet wat erop staat.",
+  "- Zet achter elk feit in de uitleg het nummer van het zoekresultaat waar het uit komt, tussen vierkante haken en met één nummer per haak, bijvoorbeeld [1] of [1][2].",
   "- Schrijf in eenvoudig Nederlands, ook als het bericht in een andere taal is.",
   "",
   "Antwoord in precies deze vorm, zonder kopjes, opsommingstekens of andere tekst:",
@@ -88,6 +91,8 @@ export function aiErrorHint(error: AiError): string | undefined {
       return "te veel verzoeken of geen tegoed meer bij Perplexity";
   }
   if (error.status !== undefined && error.status >= 500) return "storing bij Perplexity";
+  if (error.reason === "response_failed") return "Perplexity kon de check niet afmaken; blijft dit gebeuren, controleer dan je tegoed";
+  if (error.reason === "response_incomplete") return "het antwoord van de AI was niet af";
   if (error.reason === "unparseable") return "het antwoord van de AI had niet de verwachte vorm";
   return undefined;
 }
@@ -113,7 +118,8 @@ export async function checkClaim(text: string, env: Env, options: CheckOptions):
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          preset: perplexityPreset(env),
+          // Heette tot oktober 2026 'preset'. Die naam werkt nog, maar is bij Perplexity verouderd.
+          effort: perplexityPreset(env),
           instructions: INSTRUCTIONS,
           input: buildInput(text, options.today),
         }),
@@ -135,7 +141,12 @@ export async function checkClaim(text: string, env: Env, options: CheckOptions):
       throw controller.signal.aborted ? new AiTimeoutError() : new AiError("invalid_json");
     }
 
-    const result = parseAgentResponse(data);
+    // Een mislukte check kan ook met HTTP 200 binnenkomen; een half antwoord sturen we niet door.
+    const status = isRecord(data) ? data.status : undefined;
+    if (status === "failed" || status === "cancelled") throw new AiError("response_failed");
+    if (status === "incomplete") throw new AiError("response_incomplete");
+
+    const result = parseAgentResponse(data, linksIn(text));
     if (!result) throw new AiError("unparseable");
     return result;
   } finally {
@@ -145,13 +156,14 @@ export async function checkClaim(text: string, env: Env, options: CheckOptions):
 
 /** Wat de AI krijgt: de datum en het bericht, duidelijk afgebakend. */
 export function buildInput(text: string, today: Date): string {
-  const clipped = text.length > MAX_INPUT_CHARS ? `${text.slice(0, MAX_INPUT_CHARS)} …` : text;
+  // toWellFormed: het inkorten kan een emoji doormidden knippen.
+  const clipped = text.length > MAX_INPUT_CHARS ? `${text.slice(0, MAX_INPUT_CHARS).toWellFormed().replace(/\uFFFD$/, "")} …` : text;
   return [
     `Datum van vandaag: ${dutchDate(today)}.`,
     "",
     "Te controleren bericht:",
     '"""',
-    clipped.replaceAll('"""', '"'),
+    clipped.replace(/"{3,}/g, '"'),
     '"""',
   ].join("\n");
 }
@@ -183,14 +195,17 @@ interface SearchResult {
  * Leest het antwoord van de Agent API. De tekst staat in `output_text` of in het
  * output-item van type "message"; de bronnen staan in het output-item van type
  * "search_results". Geeft null als het antwoord niet de afgesproken vorm heeft.
+ * Links uit het bericht zelf (`ownLinks`) tellen nooit als bron: een pagina bewijst zichzelf niet.
  */
-export function parseAgentResponse(data: unknown): CheckResult | null {
+export function parseAgentResponse(data: unknown, ownLinks: string[] = []): CheckResult | null {
   if (!isRecord(data)) return null;
   const text = extractAnswerText(data);
   if (!text) return null;
   const answer = parseAnswerText(text);
   if (!answer) return null;
-  const { sources, sourcesCited } = pickSources(answer.citedIds, extractSearchResults(data));
+  const own = new Set(ownLinks.map(pageKey));
+  const results = extractSearchResults(data).filter((result) => !own.has(pageKey(result.url)));
+  const { sources, sourcesCited } = pickSources(answer.citedIds, results);
   if (sources.length === 0 && answer.verdict !== "no_claim" && answer.verdict !== "unverifiable") {
     // Zonder bronnen is het oordeel niet na te gaan: dan heeft de AI niet gezocht of niets gevonden.
     return { verdict: "unverifiable", explanation: NO_SOURCES_EXPLANATION, sources, sourcesCited };
@@ -391,6 +406,23 @@ function pickSources(citedIds: number[], results: SearchResult[]): Pick<CheckRes
     add(result);
   }
   return { sources: chosen, sourcesCited: false };
+}
+
+/** De links die in een bericht staan, ook zonder https:// ervoor. */
+export function linksIn(text: string): string[] {
+  const links = text.match(/(?:https?:\/\/|www\.)[^\s<>"]+/gi) ?? [];
+  return links.map((link) => {
+    const trimmed = link.replace(/[.,;:!?)\]}'*_~]+$/, "");
+    return /^https?:/i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  });
+}
+
+/** Dezelfde pagina herkennen, ook met of zonder www, volgcodes of een schuine streep aan het eind. */
+function pageKey(raw: string): string {
+  const cleaned = cleanUrl(raw);
+  if (!cleaned) return raw;
+  const url = new URL(cleaned);
+  return `${url.hostname.replace(/^www\./, "")}${url.pathname.replace(/\/+$/, "")}${url.search}`;
 }
 
 /** Alleen http(s)-links, zonder volgcodes (utm_...) en niet absurd lang. */

@@ -14,6 +14,8 @@ describe("groeten en vragen om hulp herkennen", () => {
     "Corona is nep",
     "Hoe werkt het vaccin echt?",
     "Is het waar dat de AOW-leeftijd omlaag gaat?",
+    "شبكات الجيل الخامس تنشر كورونا",
+    "Вакцини спричиняють аутизм",
     "Hallo, klopt het dat Albert Heijn morgen dicht is?",
   ])("'%s' gaat naar de AI", (text) => {
     expect(isGreetingOrHelp(text)).toBe(false);

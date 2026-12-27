@@ -61,6 +61,21 @@ describe("als de AI-check misgaat", () => {
   });
 });
 
+describe("als Perplexity de check niet afmaakt", () => {
+  it.each([
+    ["failed", "response_failed"],
+    ["cancelled", "response_failed"],
+    ["incomplete", "response_incomplete"],
+  ])("stuurt bij status %s een excuusbericht, geen half antwoord", async (status, reason) => {
+    const internet = fakeInternet(() =>
+      Response.json({ ...agentResponse("OORDEEL: Klopt\nUITLEG: Het klopt dat [1]"), status }),
+    );
+    await handleMessage(message, testEnv(), {});
+    expect(internet.sentTexts()).toEqual([ERROR_REPLY]);
+    expect(logEvents(logs())).toContainEqual(expect.objectContaining({ event: "ai_error", reason }));
+  });
+});
+
 describe("als WhatsApp een fout geeft", () => {
   it("crasht niet en logt een hint", async () => {
     fakeInternet(undefined, () =>

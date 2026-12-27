@@ -33,6 +33,7 @@ De bot draait op Cloudflare Workers (gratis). Voor de AI-checks betaal je per ke
 - **Duurt de check langer dan 20 seconden**, dan stuurt de bot een kort excuusbericht.
 - **Geen bronnen gevonden:** dan geeft de bot geen oordeel, maar zegt hij dat het niet te controleren is.
 - **Noemt de uitleg geen bron:** dan staat er "Gevonden bij het zoeken (niet genoemd in de uitleg)" in plaats van "Bronnen". Je ziet dus dat die pagina's niet als bewijs zijn gebruikt.
+- **Link in het bericht:** de bot vraagt de AI om de pagina te openen en met andere bronnen te vergelijken. De pagina zelf telt nooit als bron. Met de instelling `fast` kan de AI geen links openen.
 - **Storing bij WhatsApp:** de bot probeert het antwoord nog één keer te versturen, als dat binnen de 30 seconden van Cloudflare past.
 - **Meer dan 10 berichten in een uur:** de bot meldt één keer dat het maximum is bereikt en reageert daarna niet meer tot het uur voorbij is.
 - **Reactie-emoji's** op een antwoord negeert de bot.
@@ -111,7 +112,7 @@ Deze staan in `wrangler.jsonc`, onder `vars`. Pas je ze aan in `main` (zelf op g
 
 | Instelling | Standaard | Wat het doet |
 | --- | --- | --- |
-| `PERPLEXITY_PRESET` | `low` | Hoe grondig de AI zoekt. Krijg je vaak het excuusbericht dat het checken te lang duurde? Zet hem dan op `fast`. |
+| `PERPLEXITY_PRESET` | `low` | Hoe grondig de AI zoekt. Krijg je vaak het excuusbericht dat het checken te lang duurde? Zet hem dan op `fast` (dan opent de AI geen links). Perplexity noemt dit sinds oktober 2026 *effort*. |
 | `GRAPH_API_VERSION` | `v26.0` | Versie van de WhatsApp Cloud API. Alleen aanpassen als Meta een versie uitfaseert. |
 | `MAX_MESSAGES_PER_HOUR` | `10` | Maximaal aantal berichten per persoon per uur. Zo kan niemand je tegoed bij Perplexity opmaken. `0` = geen limiet. |
 

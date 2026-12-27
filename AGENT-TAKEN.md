@@ -14,6 +14,14 @@ Bovenste open taak eerst. Afgevinkt = klaar en in een pull request.
 
 - [ ] Freddy: testen met een echt WhatsApp-bericht en een echte Perplexity-sleutel. Alles is alleen getest met nagemaakte berichten.
 - [x] Mislukte het versturen van het antwoord, dan kreeg de gebruiker niets. Bij een storing of drukte bij Meta probeert de bot het nu nog een keer, als daar tijd voor is. Niet als Meta niet op tijd antwoordt: dan kan het bericht dubbel aankomen.
+- [x] Perplexity heeft het veld `preset` in oktober 2026 hernoemd naar `effort`. De oude naam werkt nog, maar is verouderd. De bot gebruikt nu `effort`. De instelling heet nog steeds `PERPLEXITY_PRESET`.
+- [x] Maakte Perplexity een check niet af, dan kon de gebruiker een half antwoord krijgen. Nu een excuusbericht, met de reden in de logs.
+- [x] Een spatie of regeleinde achter een geheim (snel gebeurd bij kopiëren) liet de bot stil mislukken. Die worden nu weggehaald.
+- [x] Berichten in een ander schrift (Arabisch, Oekraïens) zag de bot aan voor een groet. Nu gaan ze naar de AI.
+- [x] Een pagina waar de gebruiker zelf naar linkt kon als bewijs onder "Bronnen" komen. Nu niet meer.
+- [x] De opdracht aan de AI vroeg niet om een vast soort bronnummers en noemde vragen ("Klopt het dat ...?") en links niet. Nu wel.
+- [ ] Nakijken met een echte sleutel: volgt de AI de nieuwe opdracht (nummers als [1], vragen, links)? Alleen met nepantwoorden getest.
+- [ ] Freddy: foto's met tekst eronder krijgen nu "ik kan alleen tekst checken". Moet de bot dan de tekst onder de foto controleren? Hij ziet de foto zelf niet.
 - [x] De tests draaien vanzelf op GitHub bij elke pull request.
 - [x] Pakketten met bekende lekken bijgewerkt (alleen gereedschap voor testen en online zetten).
 

@@ -27,7 +27,7 @@ export function isGreetingOrHelp(text: string): boolean {
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ") // alle alfabetten, dus ook Arabisch of Oekraïens
     .trim()
     .split(" ")
     .filter(Boolean);

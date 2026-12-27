@@ -44,6 +44,19 @@ export function missingSecrets(env: Env): string[] {
   });
 }
 
+/**
+ * Haalt spaties en regeleinden rond de geheimen weg. Die komen er bij het kopiëren makkelijk
+ * bij, en dan werkt er niets terwijl alles wel ingevuld lijkt.
+ */
+export function withTrimmedSecrets(env: Env): Env {
+  const clean = { ...env };
+  for (const name of REQUIRED_SECRETS) {
+    const value: unknown = env[name];
+    if (typeof value === "string") clean[name] = value.trim();
+  }
+  return clean;
+}
+
 export function perplexityPreset(env: Env): string {
   return env.PERPLEXITY_PRESET?.trim() || DEFAULT_PERPLEXITY_PRESET;
 }

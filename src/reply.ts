@@ -92,7 +92,7 @@ function build(label: string, explanation: string, heading: string, sources: Sou
 export function shorten(text: string, max: number): string {
   if (text.length <= max) return text;
   if (max <= 1) return "…";
-  const cut = text.slice(0, max - 1);
+  const cut = text.slice(0, max - 1).toWellFormed().replace(/\uFFFD$/, ""); // geen halve emoji
   const sentenceEnd = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
   if (sentenceEnd >= max * 0.5) return cut.slice(0, sentenceEnd + 1);
   const space = cut.lastIndexOf(" ");
