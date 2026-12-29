@@ -1,4 +1,5 @@
 import { perplexityPreset, type Env } from "./env";
+import { errorName, log } from "./log";
 import { asArray, asString, isRecord } from "./webhook";
 
 /** De Agent API van Perplexity (niet de oude Sonar API). */
@@ -102,36 +103,38 @@ export interface CheckOptions {
   timeoutMs: number;
   /** De datum van vandaag, zodat de AI weet wat 'nu' is. */
   today: Date;
+  /** Alleen voor tests: een kortere pauze voor de tweede poging. */
+  retryPauseMs?: number;
+}
+
+/** Even wachten voordat de bot het na een storing nog een keer vraagt. */
+const RETRY_PAUSE_MS = 1_000;
+
+/** Is er na de pauze minder tijd over dan dit, dan heeft opnieuw vragen geen zin. */
+const MIN_RETRY_TIME_MS = 5_000;
+
+/** Een storing, drukte of haperende verbinding. Bij een verkeerde sleutel helpt opnieuw vragen niet. */
+function isTemporaryAiError(error: unknown): error is AiError {
+  if (!(error instanceof AiError)) return false;
+  return error.reason === "network" || error.status === 429 || (error.status !== undefined && error.status >= 500);
 }
 
 /** Laat de AI de bewering op internet controleren. */
 export async function checkClaim(text: string, env: Env, options: CheckOptions): Promise<CheckResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs);
+  const deadline = Date.now() + options.timeoutMs;
   try {
     let response: Response;
     try {
-      response = await fetch(PERPLEXITY_URL, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${env.PERPLEXITY_API_KEY}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          // Heette tot oktober 2026 'preset'. Die naam werkt nog, maar is bij Perplexity verouderd.
-          effort: perplexityPreset(env),
-          instructions: INSTRUCTIONS,
-          input: buildInput(text, options.today),
-        }),
-        signal: controller.signal,
-      });
-    } catch {
-      throw controller.signal.aborted ? new AiTimeoutError() : new AiError("network");
-    }
-
-    if (!response.ok) {
-      await response.body?.cancel().catch(() => undefined);
-      throw new AiError(`http_${response.status}`, response.status);
+      response = await askPerplexity(text, env, options.today, controller.signal);
+    } catch (error) {
+      // Bij een storing nog één keer proberen, binnen dezelfde 20 seconden.
+      const pauseMs = options.retryPauseMs ?? RETRY_PAUSE_MS;
+      if (!isTemporaryAiError(error) || deadline - Date.now() - pauseMs < MIN_RETRY_TIME_MS) throw error;
+      log("ai_retry", { error: errorName(error), reason: error.reason }, "warn");
+      await new Promise((resolve) => setTimeout(resolve, pauseMs));
+      response = await askPerplexity(text, env, options.today, controller.signal);
     }
 
     let data: unknown;
@@ -154,10 +157,43 @@ export async function checkClaim(text: string, env: Env, options: CheckOptions):
   }
 }
 
+/** Stuurt de vraag één keer naar Perplexity. Geeft alleen een antwoord terug als dat gelukt is. */
+async function askPerplexity(text: string, env: Env, today: Date, signal: AbortSignal): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(PERPLEXITY_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.PERPLEXITY_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        // Heette tot oktober 2026 'preset'. Die naam werkt nog, maar is bij Perplexity verouderd.
+        effort: perplexityPreset(env),
+        instructions: INSTRUCTIONS,
+        input: buildInput(text, today),
+      }),
+      signal,
+    });
+  } catch {
+    throw signal.aborted ? new AiTimeoutError() : new AiError("network");
+  }
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new AiError(`http_${response.status}`, response.status);
+  }
+  return response;
+}
+
+/** Is het bericht zo lang dat de AI alleen het eerste deel krijgt? */
+export function isClipped(text: string): boolean {
+  return text.length > MAX_INPUT_CHARS;
+}
+
 /** Wat de AI krijgt: de datum en het bericht, duidelijk afgebakend. */
 export function buildInput(text: string, today: Date): string {
   // toWellFormed: het inkorten kan een emoji doormidden knippen.
-  const clipped = text.length > MAX_INPUT_CHARS ? `${text.slice(0, MAX_INPUT_CHARS).toWellFormed().replace(/\uFFFD$/, "")} …` : text;
+  const clipped = isClipped(text) ? `${text.slice(0, MAX_INPUT_CHARS).toWellFormed().replace(/\uFFFD$/, "")} …` : text;
   return [
     `Datum van vandaag: ${dutchDate(today)}.`,
     "",
@@ -165,6 +201,7 @@ export function buildInput(text: string, today: Date): string {
     '"""',
     clipped.replace(/"{3,}/g, '"'),
     '"""',
+    ...(isClipped(text) ? ["", "Let op: het bericht was te lang. Dit is alleen het eerste deel; raad niet wat er verder in stond."] : []),
   ].join("\n");
 }
 
@@ -275,13 +312,14 @@ export function parseAnswerText(text: string): ParsedAnswer | null {
   if (!plain) return null;
 
   let verdict: Verdict | null = null;
+  let verdictText = "";
   let explanationSource = "";
 
   const labelled = /\boordeel\s*[:：]\s*(.*)/i.exec(plain);
   const uitleg = /uitleg\s*[:：]\s*([\s\S]*)/i.exec(plain);
 
   if (labelled) {
-    const verdictText = (labelled[1] ?? "").split(/uitleg\s*[:：]/i)[0] ?? "";
+    verdictText = (labelled[1] ?? "").split(/uitleg\s*[:：]/i)[0] ?? "";
     verdict = findVerdict(verdictText);
     explanationSource = uitleg ? (uitleg[1] ?? "") : plain.slice(labelled.index + labelled[0].length);
   } else {
@@ -289,6 +327,7 @@ export function parseAnswerText(text: string): ParsedAnswer | null {
     const start = verdictAtStart(plain);
     if (start) {
       verdict = start.verdict;
+      verdictText = firstSentence(plain)[0];
       explanationSource = uitleg ? (uitleg[1] ?? "") : start.rest;
     }
   }
@@ -297,8 +336,9 @@ export function parseAnswerText(text: string): ParsedAnswer | null {
   // Zet de AI er toch een eigen bronnenlijst onder, dan hoort die niet bij de uitleg.
   explanationSource = explanationSource.split(/\n\s*(?:bronnen|sources)\s*[:：]/i)[0] ?? "";
 
+  // Alleen verwijzingen uit het oordeel en de uitleg tellen, niet die uit zo'n eigen bronnenlijst.
   const citedIds: number[] = [];
-  for (const match of plain.matchAll(CITATION)) {
+  for (const match of `${verdictText}\n${explanationSource}`.matchAll(CITATION)) {
     for (const digits of (match[1] ?? "").match(/\d+/g) ?? []) citedIds.push(Number(digits));
   }
 
@@ -373,8 +413,10 @@ function cleanExplanation(raw: string): string {
   return raw
     .replace(CITATION, "")
     .replace(/\[([^\]]+)\]\(https?:\/\/[^)\s]+\)/g, "$1") // markdown-link: alleen de tekst houden
-    .replace(/https?:\/\/\S+/g, "") // losse links: de bronnen komen apart, uit de zoekresultaten
+    .replace(/\((?:zie(?: ook)?|bron)?:?\s*https?:\/\/[^\s)]+\)/gi, "") // "(zie https://...)" in zijn geheel weg
+    .replace(/https?:\/\/[^\s)]+/g, "") // losse links: de bronnen komen apart, uit de zoekresultaten
     .replace(/[*`]/g, "")
+    .replace(/[\s,;:]+\)/g, ")") // "(RIVM, )" wordt "(RIVM)"
     .replace(/\(\s*\)/g, "")
     .replace(/\s+/g, " ")
     .replace(/\s+([.,;:!?])/g, "$1")

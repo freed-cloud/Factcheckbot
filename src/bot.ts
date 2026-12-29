@@ -3,8 +3,8 @@ import type { Env } from "./env";
 import { isGreetingOrHelp } from "./greeting";
 import { checkLimit } from "./limit";
 import { errorName, log, type LogDetails } from "./log";
-import { AiError, AiTimeoutError, aiErrorHint, checkClaim } from "./perplexity";
-import { ERROR_REPLY, formatCheckReply, HOW_IT_WORKS, LIMIT_REPLY, ONLY_TEXT, TIMEOUT_REPLY } from "./reply";
+import { AiError, AiTimeoutError, aiErrorHint, checkClaim, isClipped } from "./perplexity";
+import { CLIPPED_NOTE, ERROR_REPLY, formatCheckReply, HOW_IT_WORKS, LIMIT_REPLY, ONLY_TEXT, TIMEOUT_REPLY } from "./reply";
 import type { IncomingMessage } from "./webhook";
 import {
   describeWhatsAppError,
@@ -48,7 +48,7 @@ export interface BotOptions {
   aiTimeoutMs?: number;
   /** Alleen voor tests: een vaste datum. */
   now?: () => Date;
-  /** Alleen voor tests: een kortere pauze voor het opnieuw versturen. */
+  /** Alleen voor tests: een kortere pauze voor een tweede poging (AI-check of versturen). */
   retryPauseMs?: number;
   /** Alleen voor tests: minder tijd in totaal. */
   totalTimeMs?: number;
@@ -111,13 +111,15 @@ export async function handleMessage(message: IncomingMessage, env: Env, options:
     const result = await checkClaim(text, env, {
       timeoutMs: options.aiTimeoutMs ?? AI_TIMEOUT_MS,
       today: options.now?.() ?? new Date(),
+      ...(options.retryPauseMs !== undefined ? { retryPauseMs: options.retryPauseMs } : {}),
     });
     log("check_done", { verdict: result.verdict, sources: result.sources.length, ms: Date.now() - started });
+    const clipped = isClipped(text);
     if (result.verdict === "no_claim") {
-      answer = HOW_IT_WORKS;
+      answer = clipped ? `${HOW_IT_WORKS}\n\n${CLIPPED_NOTE}` : HOW_IT_WORKS;
       kind = "no_claim";
     } else {
-      answer = formatCheckReply(result);
+      answer = formatCheckReply(result, clipped);
       kind = "check";
     }
   } catch (error) {

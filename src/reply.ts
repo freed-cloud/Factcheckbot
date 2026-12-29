@@ -27,6 +27,10 @@ export const TIMEOUT_REPLY =
 /** De AI-check is mislukt om een andere reden. */
 export const ERROR_REPLY = "Sorry, er ging iets mis bij het checken. Probeer het later nog eens.";
 
+/** Bij een bericht dat te lang is om helemaal te checken: anders lijkt het oordeel over alles te gaan. */
+export const CLIPPED_NOTE =
+  "Let op: je bericht was te lang, ik heb alleen het eerste deel gecheckt. Stuur de rest los als dat ook nagekeken moet worden.";
+
 const VERDICT_LABELS: Record<Exclude<Verdict, "no_claim">, string> = {
   true: "✅ Klopt",
   mixed: "⚠️ Deels waar of misleidend",
@@ -51,41 +55,45 @@ const MIN_EXPLANATION_LENGTH = 120;
  *   Bronnen: hooguit drie links (of "Gevonden bij het zoeken" als de uitleg geen bron noemt)
  *   Automatische AI-check, kan fouten bevatten.
  *
+ * Is het bericht ingekort (`clipped`), dan staat dat boven de slotzin.
+ *
  * Het antwoord is nooit langer dan 900 tekens. Past het niet, dan valt eerst de
  * derde bron weg en wordt daarna de uitleg ingekort.
  */
-export function formatCheckReply(result: CheckResult): string {
+export function formatCheckReply(result: CheckResult, clipped = false): string {
   const label = VERDICT_LABELS[result.verdict === "no_claim" ? "unverifiable" : result.verdict];
   const explanation = result.explanation.trim() || "Er is geen uitleg beschikbaar.";
   const heading = result.sourcesCited ? SOURCES_HEADING : FOUND_HEADING;
+  const build = (text: string, sources: Source[]): string => buildReply(label, text, heading, sources, clipped);
   const available = Math.min(3, result.sources.length);
   const preferred = Math.min(2, available);
 
   // 1. Volledige uitleg, met zoveel mogelijk bronnen (minstens twee als die er zijn).
   for (let count = available; count >= preferred; count--) {
     const sources = result.sources.slice(0, count);
-    if (build(label, explanation, heading, sources).length <= MAX_REPLY_LENGTH) {
-      return build(label, explanation, heading, sources);
+    if (build(explanation, sources).length <= MAX_REPLY_LENGTH) {
+      return build(explanation, sources);
     }
   }
 
   // 2. Past niet: uitleg inkorten, en alleen bij extreem lange links een bron laten vallen.
   for (let count = preferred; count >= 0; count--) {
     const sources = result.sources.slice(0, count);
-    const room = MAX_REPLY_LENGTH - build(label, "", heading, sources).length;
+    const room = MAX_REPLY_LENGTH - build("", sources).length;
     if (room >= MIN_EXPLANATION_LENGTH || count === 0) {
-      return limit(build(label, shorten(explanation, room), heading, sources));
+      return limit(build(shorten(explanation, room), sources));
     }
   }
-  return limit(build(label, shorten(explanation, MIN_EXPLANATION_LENGTH), heading, []));
+  return limit(build(shorten(explanation, MIN_EXPLANATION_LENGTH), []));
 }
 
-function build(label: string, explanation: string, heading: string, sources: Source[]): string {
+function buildReply(label: string, explanation: string, heading: string, sources: Source[], clipped: boolean): string {
   const sourceBlock =
     sources.length > 0
       ? `*${heading}:*\n${sources.map((source, index) => `${index + 1}. ${source.url}`).join("\n")}`
       : "*Bronnen:* geen gevonden";
-  return [`*Oordeel:* ${label}`, `*Uitleg:* ${explanation}`, sourceBlock, `_${CLOSING_LINE}_`].join("\n\n");
+  const note = clipped ? [CLIPPED_NOTE] : [];
+  return [`*Oordeel:* ${label}`, `*Uitleg:* ${explanation}`, sourceBlock, ...note, `_${CLOSING_LINE}_`].join("\n\n");
 }
 
 /** Kort een tekst in tot `max` tekens, het liefst na een hele zin. */

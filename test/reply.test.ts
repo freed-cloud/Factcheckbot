@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CheckResult } from "../src/perplexity";
-import { CLOSING_LINE, FOUND_HEADING, formatCheckReply, HOW_IT_WORKS, MAX_REPLY_LENGTH, ONLY_TEXT, shorten } from "../src/reply";
+import { CLIPPED_NOTE, CLOSING_LINE, FOUND_HEADING, formatCheckReply, HOW_IT_WORKS, MAX_REPLY_LENGTH, ONLY_TEXT, shorten } from "../src/reply";
 
 const result: CheckResult = {
   verdict: "false",
@@ -53,6 +53,13 @@ describe("opmaak van het antwoord", () => {
     expect(reply).toContain(longUrl(2));
     expect(reply).not.toContain(longUrl(3));
     expect(reply.endsWith(`_${CLOSING_LINE}_`)).toBe(true);
+  });
+
+  it("blijft ook met de opmerking over een te lang bericht onder de 900 tekens", () => {
+    const reply = formatCheckReply({ ...result, explanation: "Dit is een lange zin met uitleg. ".repeat(40) }, true);
+    expect(reply.length).toBeLessThanOrEqual(MAX_REPLY_LENGTH);
+    expect(reply).toContain("2. https://");
+    expect(reply.endsWith(`${CLIPPED_NOTE}\n\n_${CLOSING_LINE}_`)).toBe(true);
   });
 
   it("laat eerst de derde bron weg voordat de uitleg wordt ingekort", () => {

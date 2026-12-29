@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { handleMessage } from "../src/bot";
-import { ERROR_REPLY, TIMEOUT_REPLY } from "../src/reply";
+import { MAX_INPUT_CHARS } from "../src/perplexity";
+import { CLIPPED_NOTE, ERROR_REPLY, HOW_IT_WORKS, MAX_REPLY_LENGTH, TIMEOUT_REPLY } from "../src/reply";
 import {
   agentResponse,
   captureLogs,
@@ -58,6 +59,81 @@ describe("als de AI-check misgaat", () => {
     );
     await handleMessage(message, testEnv(), {});
     expect(internet.sentTexts()).toEqual([ERROR_REPLY]);
+  });
+});
+
+describe("als Perplexity even een storing heeft", () => {
+  /** Perplexity geeft eerst deze fouten, daarna lukt het. */
+  const failingChecks = (...failures: (() => Response)[]) => (): Response =>
+    failures.shift()?.() ?? Response.json(agentResponse(FALSE_CLAIM_ANSWER));
+  const status = (code: number) => () => new Response("", { status: code });
+
+  it.each([500, 503, 429])("vraagt het nog één keer en stuurt dan het antwoord (%s)", async (code) => {
+    const internet = fakeInternet(failingChecks(status(code)));
+    await handleMessage(message, testEnv(), { retryPauseMs: 0 });
+    expect(internet.perplexity).toHaveLength(2);
+    expect(internet.sentTexts()).toHaveLength(1);
+    expect(internet.sentTexts()[0]).toContain("❌ Klopt niet");
+    expect(logEvents(logs())).toContainEqual(expect.objectContaining({ event: "ai_retry", reason: `http_${code}` }));
+  });
+
+  it("vraagt het ook opnieuw als de verbinding wegvalt", async () => {
+    const internet = fakeInternet(
+      failingChecks(() => {
+        throw new TypeError("Verbinding verbroken");
+      }),
+    );
+    await handleMessage(message, testEnv(), { retryPauseMs: 0 });
+    expect(internet.perplexity).toHaveLength(2);
+    expect(internet.sentTexts()[0]).toContain("❌ Klopt niet");
+  });
+
+  it("stopt na de tweede keer", async () => {
+    const internet = fakeInternet(failingChecks(status(503), status(503), status(503)));
+    await handleMessage(message, testEnv(), { retryPauseMs: 0 });
+    expect(internet.perplexity).toHaveLength(2);
+    expect(internet.sentTexts()).toEqual([ERROR_REPLY]);
+  });
+
+  it.each([400, 401, 402, 403])("vraagt niet opnieuw als dat toch niet helpt (%s)", async (code) => {
+    const internet = fakeInternet(failingChecks(status(code)));
+    await handleMessage(message, testEnv(), { retryPauseMs: 0 });
+    expect(internet.perplexity).toHaveLength(1);
+    expect(internet.sentTexts()).toEqual([ERROR_REPLY]);
+  });
+
+  it("vraagt niet opnieuw als er te weinig tijd over is", async () => {
+    const internet = fakeInternet(failingChecks(status(503)));
+    await handleMessage(message, testEnv(), { retryPauseMs: 0, aiTimeoutMs: 4_000 });
+    expect(internet.perplexity).toHaveLength(1);
+    expect(internet.sentTexts()).toEqual([ERROR_REPLY]);
+  });
+});
+
+describe("een heel lang bericht", () => {
+  const long = "Dit is een doorgestuurd bericht. ".repeat(100);
+
+  it("zegt erbij dat alleen het eerste deel is gecheckt", async () => {
+    const internet = fakeInternet();
+    await handleMessage({ ...message, text: long }, testEnv(), {});
+    const [answer = ""] = internet.sentTexts();
+    expect(answer).toContain("❌ Klopt niet");
+    expect(answer).toContain(CLIPPED_NOTE);
+    expect(answer.length).toBeLessThanOrEqual(MAX_REPLY_LENGTH);
+    expect(internet.perplexity[0]?.body.input).toContain("Dit is alleen het eerste deel");
+  });
+
+  it("zegt het ook als er in het eerste deel geen bewering staat", async () => {
+    const internet = fakeInternet(() => Response.json(agentResponse("OORDEEL: Geen bewering\nUITLEG: Een groet.")));
+    await handleMessage({ ...message, text: long }, testEnv(), {});
+    expect(internet.sentTexts()).toEqual([`${HOW_IT_WORKS}\n\n${CLIPPED_NOTE}`]);
+  });
+
+  it("zegt niets bij een bericht dat precies past", async () => {
+    const internet = fakeInternet();
+    await handleMessage({ ...message, text: "a".repeat(MAX_INPUT_CHARS) }, testEnv(), {});
+    expect(internet.sentTexts()[0]).not.toContain(CLIPPED_NOTE);
+    expect(internet.perplexity[0]?.body.input).not.toContain("eerste deel");
   });
 });
 

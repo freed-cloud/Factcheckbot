@@ -145,6 +145,29 @@ describe("de tekst van de AI lezen", () => {
     expect(parsed?.explanation).toBe("Dat klopt.");
   });
 
+  it("telt alleen bronnen uit de uitleg, niet uit een eigen bronnenlijst van de AI", () => {
+    const text = "OORDEEL: Klopt niet\nUITLEG: Onjuist [1].\nBRONNEN:\n[2] NOS\n[3] Een blog";
+    expect(parseAnswerText(text)?.citedIds).toEqual([1]);
+    expect(parseAgentResponse(agentResponse(text))?.sources.map((source) => source.url)).toEqual([
+      "https://www.rivm.nl/5g-en-gezondheid",
+    ]);
+  });
+
+  it.each([
+    ["OORDEEL: Klopt niet [2]\nUITLEG: Onjuist.", [2]],
+    ["Klopt niet [2]. UITLEG: Onjuist [1].", [2, 1]],
+  ])("telt een bron achter het oordeel wel mee: %s", (text, ids) => {
+    expect(parseAnswerText(text)?.citedIds).toEqual(ids);
+  });
+
+  it.each([
+    ["Dit is onjuist (zie https://a.nl/b).", "Dit is onjuist."],
+    ["Dit is onjuist (https://a.nl/b) en oud.", "Dit is onjuist en oud."],
+    ["Dit is onjuist (RIVM, https://a.nl/b).", "Dit is onjuist (RIVM)."],
+  ])("haalt een link tussen haakjes netjes weg: %s", (uitleg, expected) => {
+    expect(parseAnswerText(`OORDEEL: Klopt niet\nUITLEG: ${uitleg}`)?.explanation).toBe(expected);
+  });
+
   it("geeft null als er geen oordeel in staat", () => {
     expect(parseAnswerText("Ik weet het niet zeker.")).toBeNull();
     expect(parseAnswerText("")).toBeNull();

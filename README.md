@@ -34,13 +34,15 @@ De bot draait op Cloudflare Workers (gratis). Voor de AI-checks betaal je per ke
 - **Geen bronnen gevonden:** dan geeft de bot geen oordeel, maar zegt hij dat het niet te controleren is.
 - **Noemt de uitleg geen bron:** dan staat er "Gevonden bij het zoeken (niet genoemd in de uitleg)" in plaats van "Bronnen". Je ziet dus dat die pagina's niet als bewijs zijn gebruikt.
 - **Link in het bericht:** de bot vraagt de AI om de pagina te openen en met andere bronnen te vergelijken. De pagina zelf telt nooit als bron. Met de instelling `fast` kan de AI geen links openen.
+- **Heel lang bericht (meer dan 2000 tekens):** de AI krijgt alleen het eerste deel. De bot zegt dat er dan bij.
+- **Storing bij Perplexity:** de bot vraagt het nog één keer, binnen dezelfde 20 seconden.
 - **Storing bij WhatsApp:** de bot probeert het antwoord nog één keer te versturen, als dat binnen de 30 seconden van Cloudflare past.
 - **Meer dan 10 berichten in een uur:** de bot meldt één keer dat het maximum is bereikt en reageert daarna niet meer tot het uur voorbij is.
 - **Reactie-emoji's** op een antwoord negeert de bot.
 
 ## Wat jij nog moet doen
 
-Doe deze stappen in deze volgorde. Op een laptop of pc gaat het het makkelijkst. Onderweg krijg je vijf codes: de **geheimen**. Bewaar ze even op een veilige plek, want in stap 4 vul je ze in bij Cloudflare. Zet ze nooit in GitHub.
+Doe deze stappen in deze volgorde. Op een laptop of pc gaat het makkelijkst. Onderweg krijg je vijf codes: de **geheimen**. Bewaar ze even op een veilige plek, want in stap 4 vul je ze in bij Cloudflare. Zet ze nooit in GitHub.
 
 | Geheim | Wat het is | Waar je het vindt |
 | --- | --- | --- |
@@ -146,6 +148,7 @@ Kijk eerst op het adres van je Worker of alle vijf de geheimen zijn ingesteld. K
 | `reply_failed` met code `131030` | je nummer staat niet in de lijst met testontvangers | voeg het toe bij **API Setup** |
 | `reply_failed` met code `190` of status `401` | de WhatsApp-token is ongeldig of verlopen | maak een nieuwe token (stap 2) en vul hem opnieuw in |
 | `reply_retry` | WhatsApp had een storing; de bot stuurt het antwoord nog één keer | niets, tenzij er daarna `reply_failed` staat |
+| `ai_retry` | Perplexity had een storing; de bot vraagt het nog één keer | niets, tenzij er daarna `ai_error` staat |
 | `ai_error` | de AI-check ging mis | volg de hint, bijvoorbeeld een verkeerde sleutel of geen tegoed |
 | `ai_timeout` | de AI deed er langer dan 20 seconden over | zet `PERPLEXITY_PRESET` op `fast` |
 | `limit_reached` of `over_limit` | iemand stuurde te veel berichten in een uur | normaal; aanpassen kan met `MAX_MESSAGES_PER_HOUR` |
