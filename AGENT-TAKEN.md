@@ -11,6 +11,7 @@ Bovenste open taak eerst. Afgevinkt = klaar en in een pull request.
 - [x] De bot zette zoekresultaten onder "Bronnen" waar de uitleg niet naar verwees. Nu alleen de bronnen uit de uitleg. Noemt de uitleg er geen, dan staat er "Gevonden bij het zoeken (niet genoemd in de uitleg)".
 - [x] Zette de AI zelf een bronnenlijst onder de uitleg, dan telden die bronnen ook mee als bewijs. Nu alleen bronnen uit het oordeel en de uitleg.
 - [x] Van een bericht boven de 2000 tekens kreeg de AI alleen het eerste deel, zonder dat de gebruiker het wist. Nu staat het erbij.
+- [x] Een pagina uit het bericht zelf kon toch als bewijs onder "Bronnen" komen als de gedeelde link extra codes had (`?igsh=`, `?share=`), een mobiel adres was, of zonder https stond.
 
 ## 2. Betrouwbaarheid
 
@@ -26,8 +27,14 @@ Bovenste open taak eerst. Afgevinkt = klaar en in een pull request.
 - [ ] Nakijken met een echte sleutel: volgt de AI de nieuwe opdracht (nummers als [1], vragen, links)? Alleen met nepantwoorden getest.
 - [ ] Freddy: foto's met tekst eronder krijgen nu "ik kan alleen tekst checken". Moet de bot dan de tekst onder de foto controleren? Hij ziet de foto zelf niet.
 - [ ] Freddy: moet de AI lange berichten helemaal krijgen in plaats van de eerste 2000 tekens? Dat kost iets meer per check.
+- [x] Nam Meta een antwoord aan maar kon het daarna niet afleveren (bijvoorbeeld door een probleem met de betaalmethode), dan zag je dat nergens. Nu staat `delivery_failed` in de logs, met de foutcode en een hint.
+- [x] Was de bot langer dan een dag onbereikbaar, dan deed hij daarna betaalde checks voor berichten waar hij niet meer op mag antwoorden. Nu slaat hij berichten van meer dan 24 uur oud over.
+- [x] Alleen "Klopt dit?" kostte een betaalde check. Nu legt de bot meteen uit wat je moet sturen.
+- [x] De bot vraagt Perplexity nu om de check niet opvraagbaar te houden (`store: false`).
+- [ ] Is de bot een paar uur weg geweest, dan komt het antwoord alsnog, zonder uitleg waarom het zo laat is. Zo laten?
 - [x] De tests draaien vanzelf op GitHub bij elke pull request.
-- [x] Pakketten met bekende lekken bijgewerkt (alleen gereedschap voor testen en online zetten).
+- [x] Pakketten met bekende lekken bijgewerkt (alleen gereedschap voor testen en online zetten). Op 31 december weer: `ws` staat vast op een veilige versie (`overrides` in `package.json`).
+- [ ] Die `overrides` kan weg zodra `wrangler` zelf een veilige `ws` gebruikt.
 
 ## 3. Afwerking
 

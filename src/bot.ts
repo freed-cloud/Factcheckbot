@@ -31,6 +31,9 @@ const RETRY_PAUSE_MS = 1_000;
 /** Is er na de pauze minder tijd over dan dit, dan heeft opnieuw versturen geen zin. */
 const MIN_RETRY_TIME_MS = 2_000;
 
+/** WhatsApp laat de bot tot 24 uur na een bericht antwoorden. */
+export const REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
 /** Berichten zonder tekst: daarop zegt de bot dat hij alleen tekst kan checken. */
 const NON_TEXT_TYPES = new Set([
   "image",
@@ -56,7 +59,8 @@ export interface BotOptions {
 
 /**
  * Handelt één binnenkomend bericht af en stuurt precies één antwoord terug
- * (of niets, bij een reactie-emoji, een dubbel bezorgd bericht of ver over de limiet).
+ * (of niets, bij een reactie-emoji, een dubbel bezorgd bericht, een bericht van meer dan
+ * 24 uur oud of ver over de limiet).
  */
 export async function handleMessage(message: IncomingMessage, env: Env, options: BotOptions = {}): Promise<void> {
   const timing: ReplyTiming = {
@@ -66,6 +70,13 @@ export async function handleMessage(message: IncomingMessage, env: Env, options:
   const recipient = replyTarget(message);
   if (!recipient) {
     log("message_without_sender", { type: message.type }, "warn");
+    return;
+  }
+
+  // Was de bot een tijd onbereikbaar, dan stuurt Meta gemiste berichten tot 7 dagen later alsnog.
+  // Na 24 uur weigert WhatsApp het antwoord, dus dan zou een check alleen tegoed kosten.
+  if (message.sentAt !== undefined && Date.now() - message.sentAt >= REPLY_WINDOW_MS) {
+    log("old_message_ignored", { type: message.type, hint: "ouder dan 24 uur, antwoorden mag niet meer" }, "warn");
     return;
   }
 

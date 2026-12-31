@@ -172,6 +172,8 @@ async function askPerplexity(text: string, env: Env, today: Date, signal: AbortS
         effort: perplexityPreset(env),
         instructions: INSTRUCTIONS,
         input: buildInput(text, today),
+        // De check is daarna niet meer op te vragen bij Perplexity.
+        store: false,
       }),
       signal,
     });
@@ -240,8 +242,7 @@ export function parseAgentResponse(data: unknown, ownLinks: string[] = []): Chec
   if (!text) return null;
   const answer = parseAnswerText(text);
   if (!answer) return null;
-  const own = new Set(ownLinks.map(pageKey));
-  const results = extractSearchResults(data).filter((result) => !own.has(pageKey(result.url)));
+  const results = extractSearchResults(data).filter((result) => !ownLinks.some((link) => isSamePage(link, result.url)));
   const { sources, sourcesCited } = pickSources(answer.citedIds, results);
   if (sources.length === 0 && answer.verdict !== "no_claim" && answer.verdict !== "unverifiable") {
     // Zonder bronnen is het oordeel niet na te gaan: dan heeft de AI niet gezocht of niets gevonden.
@@ -452,23 +453,32 @@ function pickSources(citedIds: number[], results: SearchResult[]): Pick<CheckRes
 
 /** De links die in een bericht staan, ook zonder https:// ervoor. */
 export function linksIn(text: string): string[] {
-  const links = text.match(/(?:https?:\/\/|www\.)[^\s<>"]+/gi) ?? [];
+  const links = text.match(/(?:https?:\/\/|www\.)[^\s<>"]+|(?:[a-z0-9-]+\.)+[a-z]{2,}\/[^\s<>"]+/gi) ?? [];
   return links.map((link) => {
     const trimmed = link.replace(/[.,;:!?)\]}'*_~]+$/, "");
     return /^https?:/i.test(trimmed) ? trimmed : `https://${trimmed}`;
   });
 }
 
-/** Dezelfde pagina herkennen, ook met of zonder www, volgcodes of een schuine streep aan het eind. */
-function pageKey(raw: string): string {
-  const cleaned = cleanUrl(raw);
-  if (!cleaned) return raw;
-  const url = new URL(cleaned);
-  return `${url.hostname.replace(/^www\./, "")}${url.pathname.replace(/\/+$/, "")}${url.search}`;
+/**
+ * Is een zoekresultaat dezelfde pagina als de link uit het bericht? Gedeelde links hebben vaak
+ * extra codes (?igsh=..., ?si=..., ?share=...) of een mobiel adres (m.site.nl). Daarom hoeft het
+ * resultaat die niet te hebben. Staat er iets anders in (?id=2 in plaats van ?id=1), dan is het
+ * een andere pagina.
+ */
+function isSamePage(ownLink: string, resultUrl: string): boolean {
+  const own = withoutTracking(ownLink);
+  const result = withoutTracking(resultUrl);
+  if (!own || !result || pagePath(own) !== pagePath(result)) return false;
+  return [...result.searchParams].every(([key, value]) => own.searchParams.getAll(key).includes(value));
 }
 
-/** Alleen http(s)-links, zonder volgcodes (utm_...) en niet absurd lang. */
-export function cleanUrl(raw: string): string | null {
+function pagePath(url: URL): string {
+  return `${url.hostname.replace(/^(?:www|m|mobile|amp)\./, "")}${url.pathname.replace(/\/+$/, "")}`;
+}
+
+/** Leest een http(s)-link en haalt volgcodes (utm_...) en het anker weg. */
+function withoutTracking(raw: string): URL | null {
   let url: URL;
   try {
     url = new URL(raw.trim());
@@ -480,6 +490,11 @@ export function cleanUrl(raw: string): string | null {
     if (/^(?:utm_|fbclid$|gclid$|mc_eid$)/i.test(key)) url.searchParams.delete(key);
   }
   url.hash = "";
-  const cleaned = url.toString();
-  return cleaned.length <= MAX_URL_LENGTH ? cleaned : null;
+  return url;
+}
+
+/** Alleen http(s)-links, zonder volgcodes en niet absurd lang. */
+export function cleanUrl(raw: string): string | null {
+  const cleaned = withoutTracking(raw)?.toString();
+  return cleaned !== undefined && cleaned.length <= MAX_URL_LENGTH ? cleaned : null;
 }

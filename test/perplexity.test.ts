@@ -210,6 +210,23 @@ describe("links uit het bericht zelf", () => {
     expect(linksIn("Geen link hier")).toEqual([]);
   });
 
+  it("vindt ook een link zonder https of www, als er een pagina achter staat", () => {
+    expect(linksIn("Kijk op nos.nl/artikel/1, of/en bel 24/7.")).toEqual(["https://nos.nl/artikel/1"]);
+  });
+
+  it.each([
+    ["https://hoax.example/a?igsh=abc", "https://hoax.example/a", true],
+    ["https://m.hoax.example/a/", "https://www.hoax.example/a?utm_source=x", true],
+    [`https://hoax.example/a?code=${"x".repeat(400)}`, "https://hoax.example/a", true],
+    ["https://hoax.example/watch?v=1&si=abc", "https://hoax.example/watch?v=1", true],
+    ["https://hoax.example/watch?v=1", "https://hoax.example/watch?v=2", false],
+    ["https://hoax.example/a", "https://hoax.example/b", false],
+    ["https://hoax.example", "https://hoax.example/b", false],
+  ])("eigen link %s en resultaat %s: dezelfde pagina is %s", (own, url, same) => {
+    const result = parseAgentResponse(agentResponse("OORDEEL: Klopt\nUITLEG: Zo is het [1].", [{ id: 1, url }]), [own]);
+    expect(result?.verdict).toBe(same ? "unverifiable" : "true");
+  });
+
   it("laat alleen die pagina weg en houdt andere bronnen", () => {
     const result = parseAgentResponse(agentResponse(FALSE_CLAIM_ANSWER), ["https://www.nieuwscheckers.nl/5g-veroorzaakt-geen-corona"]);
     expect(result?.sources.map((source) => source.url)).toEqual(["https://www.rivm.nl/5g-en-gezondheid"]);

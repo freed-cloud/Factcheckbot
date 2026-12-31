@@ -3,6 +3,7 @@ import { type Env, graphApiVersion, missingSecrets, perplexityPreset, REQUIRED_S
 import { errorName, log } from "./log";
 import { isValidSignature, safeEqual } from "./signature";
 import { parseWebhook } from "./webhook";
+import { whatsAppHint } from "./whatsapp";
 
 // De opslag voor dubbele berichten moet vanuit dit bestand bereikbaar zijn voor Cloudflare.
 export { SeenMessages } from "./seen-messages";
@@ -79,8 +80,12 @@ async function receiveWebhook(request: Request, env: Env, ctx: ExecutionContext)
     return plain("Ongeldige JSON", 400);
   }
 
-  const { messages, statuses, otherNumber } = parseWebhook(payload, env.WHATSAPP_PHONE_NUMBER_ID);
-  if (statuses > 0) log("statuses_ignored", { count: statuses });
+  const { messages, statuses, undelivered, otherNumber } = parseWebhook(payload, env.WHATSAPP_PHONE_NUMBER_ID);
+  if (statuses > undelivered.length) log("statuses_ignored", { count: statuses - undelivered.length });
+  for (const code of undelivered) {
+    const hint = whatsAppHint(code);
+    log("delivery_failed", { ...(code !== undefined ? { code } : {}), ...(hint ? { hint } : {}) }, "error");
+  }
   if (otherNumber > 0) {
     log("other_number_ignored", { count: otherNumber, hint: "controleer WHATSAPP_PHONE_NUMBER_ID" }, "warn");
   }

@@ -14,6 +14,8 @@ const SMALL_TALK = new Set([
   "bedankt", "dankje", "dankjewel", "dankuwel", "dank", "thanks", "thank", "thx", "merci",
   "top", "super", "mooi", "fijn", "prima", "oke", "ok", "okay", "okee", "ja", "nee", "cool",
   "nice", "lol", "haha", "hihi",
+  // "Klopt dit?" zonder de bewering zelf: er is dan niets om te checken
+  "klopt", "waar", "echt", "dat", "deze", "bericht",
   // opvulwoorden in zinnetjes als "hoe werkt dit?" of "wat kun je?"
   "daar", "allemaal", "bot", "factcheckbot", "factcheck", "hoe", "werkt", "dit", "het", "wat",
   "kun", "kan", "je", "jij", "u", "doen", "ik", "nog", "even", "wel", "mij", "me", "graag",

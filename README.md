@@ -28,16 +28,17 @@ De bot draait op Cloudflare Workers (gratis). Voor de AI-checks betaal je per ke
 
   Het oordeel is altijd een van: **Klopt**, **Deels waar of misleidend**, **Klopt niet** of **Niet te controleren**. De sterretjes en lage streepjes zorgen in WhatsApp voor vet en schuin.
 - **Foto, video, spraakbericht of sticker:** de bot zegt dat hij alleen tekst kan checken.
-- **Groet of bericht zonder bewering** (zoals "Hoi" of "Hoe werkt dit?"): de bot legt in twee zinnen uit hoe hij werkt.
+- **Groet of bericht zonder bewering** (zoals "Hoi", "Hoe werkt dit?" of alleen "Klopt dit?"): de bot legt in twee zinnen uit hoe hij werkt.
 - **Terwijl de AI zoekt**, ziet de gebruiker "aan het typen…".
 - **Duurt de check langer dan 20 seconden**, dan stuurt de bot een kort excuusbericht.
 - **Geen bronnen gevonden:** dan geeft de bot geen oordeel, maar zegt hij dat het niet te controleren is.
 - **Noemt de uitleg geen bron:** dan staat er "Gevonden bij het zoeken (niet genoemd in de uitleg)" in plaats van "Bronnen". Je ziet dus dat die pagina's niet als bewijs zijn gebruikt.
-- **Link in het bericht:** de bot vraagt de AI om de pagina te openen en met andere bronnen te vergelijken. De pagina zelf telt nooit als bron. Met de instelling `fast` kan de AI geen links openen.
+- **Link in het bericht:** de bot vraagt de AI om de pagina te openen en met andere bronnen te vergelijken. De pagina zelf telt nooit als bron, ook niet als de gedeelde link extra codes heeft. Met de instelling `fast` kan de AI geen links openen.
 - **Heel lang bericht (meer dan 2000 tekens):** de AI krijgt alleen het eerste deel. De bot zegt dat er dan bij.
 - **Storing bij Perplexity:** de bot vraagt het nog één keer, binnen dezelfde 20 seconden.
 - **Storing bij WhatsApp:** de bot probeert het antwoord nog één keer te versturen, als dat binnen de 30 seconden van Cloudflare past.
 - **Meer dan 10 berichten in een uur:** de bot meldt één keer dat het maximum is bereikt en reageert daarna niet meer tot het uur voorbij is.
+- **Bericht van meer dan 24 uur oud:** was de bot een tijd onbereikbaar, dan stuurt Meta gemiste berichten later alsnog. Na 24 uur mag de bot niet meer antwoorden, dus dan doet hij ook geen (betaalde) check.
 - **Reactie-emoji's** op een antwoord negeert de bot.
 
 ## Wat jij nog moet doen
@@ -128,7 +129,7 @@ Meta stuurt hetzelfde bericht soms twee keer. Om dubbele antwoorden te voorkomen
 
 - **Geen geheimen in de code:** sleutels en tokens staan alleen bij Cloudflare. `.gitignore` houdt `.env` en `.dev.vars` tegen.
 - **Alleen echte berichten van WhatsApp:** elk bericht wordt gecontroleerd met de handtekening van Meta (`X-Hub-Signature-256`).
-- De bot slaat de inhoud van berichten nergens op.
+- De bot slaat de inhoud van berichten nergens op. Hij vraagt Perplexity ook om de check niet opvraagbaar te houden (`store: false`). Hoe lang Perplexity zelf gegevens bewaart, staat in hun voorwaarden.
 - Voor de limiet per uur bewaart de bot een teller per afzender, onder een code in plaats van het telefoonnummer. Die code is zonder je `META_APP_SECRET` niet terug te rekenen. De teller wordt binnen ongeveer een halve dag verwijderd.
 - In de logs staan alleen gebeurtenissen, aantallen, statuscodes en korte hints. Nooit berichtteksten, telefoonnummers, gebruikers-ID's of bericht-ID's. Een test controleert dit.
 - Om een bericht te checken, gaat het langs **Meta** (WhatsApp), **Cloudflare** (waar de bot draait) en **Perplexity** (de AI). Zet dat in je privacyverklaring voordat je de bot openbaar maakt.
@@ -147,6 +148,8 @@ Kijk eerst op het adres van je Worker of alle vijf de geheimen zijn ingesteld. K
 | `other_number_ignored` | bericht voor een ander WhatsApp-nummer | controleer `WHATSAPP_PHONE_NUMBER_ID` |
 | `reply_failed` met code `131030` | je nummer staat niet in de lijst met testontvangers | voeg het toe bij **API Setup** |
 | `reply_failed` met code `190` of status `401` | de WhatsApp-token is ongeldig of verlopen | maak een nieuwe token (stap 2) en vul hem opnieuw in |
+| `delivery_failed` | WhatsApp nam het antwoord aan, maar kon het daarna niet afleveren | volg de hint; zonder hint: zoek de `code` op in de [lijst met foutcodes van Meta](https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes) |
+| `old_message_ignored` | Meta stuurde een bericht van meer dan 24 uur oud alsnog door | niets; stuur het bericht opnieuw als je nog antwoord wilt |
 | `reply_retry` | WhatsApp had een storing; de bot stuurt het antwoord nog één keer | niets, tenzij er daarna `reply_failed` staat |
 | `ai_retry` | Perplexity had een storing; de bot vraagt het nog één keer | niets, tenzij er daarna `ai_error` staat |
 | `ai_error` | de AI-check ging mis | volg de hint, bijvoorbeeld een verkeerde sleutel of geen tegoed |

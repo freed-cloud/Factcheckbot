@@ -10,6 +10,8 @@ export const VERIFY_TOKEN = "een lange zelfbedachte zin voor meta";
 export const USER_PHONE = "31612345678";
 export const USER_BSUID = "NL.13491208655302741918";
 export const MESSAGE_ID = "wamid.HBgLMzE2MTIzNDU2NzgVAgASGBQzQTk0RkE3QkQ5MDFDQjA1NjIA";
+/** Zoals Meta het stuurt: seconden sinds 1970, als tekst. */
+export const SENT_NOW = String(Math.floor(Date.now() / 1000));
 export const WORKER_URL = "https://factcheckbot.voorbeeld.workers.dev";
 
 export function testEnv(overrides: Partial<Env> = {}): Env {
@@ -96,7 +98,7 @@ export function textMessage(body: string, overrides: Json = {}): Json {
     from: USER_PHONE,
     from_user_id: USER_BSUID,
     id: MESSAGE_ID,
-    timestamp: "1792540800",
+    timestamp: SENT_NOW,
     type: "text",
     text: { body },
     ...overrides,
@@ -108,7 +110,7 @@ export function mediaMessage(type: string, overrides: Json = {}): Json {
     from: USER_PHONE,
     from_user_id: USER_BSUID,
     id: `${MESSAGE_ID}-${type}`,
-    timestamp: "1792540800",
+    timestamp: SENT_NOW,
     type,
     [type]: { id: "MEDIA_ID", mime_type: "application/octet-stream" },
     ...overrides,
@@ -160,6 +162,15 @@ export function statusesPayload(): Json {
       },
     ],
   };
+}
+
+/** Meta nam het antwoord eerst aan, maar kon het daarna niet afleveren. */
+export function failedStatusPayload(errors: unknown = [{ code: 131026, title: `Kan ${USER_PHONE} niet bereiken` }]): Json {
+  const payload = statusesPayload() as { entry: { changes: { value: Json }[] }[] };
+  payload.entry[0]!.changes[0]!.value.statuses = [
+    { id: "wamid.UIT1", status: "failed", timestamp: "1792540801", recipient_id: USER_PHONE, errors },
+  ];
+  return payload as unknown as Json;
 }
 
 export async function webhookRequest(

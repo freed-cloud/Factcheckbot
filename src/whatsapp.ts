@@ -115,13 +115,14 @@ export function describeWhatsAppError(error: unknown): Record<string, string | n
   if (!(error instanceof WhatsAppError)) return { error: errorName(error) };
   const details: Record<string, string | number> = { error: "WhatsAppError", status: error.status };
   if (error.code !== undefined) details.code = error.code;
-  const hint = whatsAppHint(error);
+  const hint = whatsAppHint(error.code, error.status);
   if (hint) details.hint = hint;
   return details;
 }
 
-function whatsAppHint(error: WhatsAppError): string | undefined {
-  switch (error.code) {
+/** Wat je kunt doen bij een foutcode van Meta. */
+export function whatsAppHint(code: number | undefined, status?: number): string | undefined {
+  switch (code) {
     case 190:
       return "WHATSAPP_TOKEN is ongeldig of verlopen";
     case 10:
@@ -131,9 +132,16 @@ function whatsAppHint(error: WhatsAppError): string | undefined {
       return "controleer WHATSAPP_PHONE_NUMBER_ID";
     case 131030:
       return "dit nummer staat niet in de lijst met testontvangers (API Setup)";
+    case 131026:
+      return "de ontvanger is niet bereikbaar op WhatsApp of gebruikt een te oude versie";
+    case 131042:
+      return "er is een probleem met de betaalmethode van je WhatsApp-account bij Meta";
+    case 368:
+    case 131031:
+      return "Meta heeft je WhatsApp-account beperkt; kijk in WhatsApp Manager";
     case 131047:
       return "het laatste bericht van deze gebruiker is ouder dan 24 uur";
   }
-  if (error.status === 401) return "WHATSAPP_TOKEN klopt niet";
+  if (status === 401) return "WHATSAPP_TOKEN klopt niet";
   return undefined;
 }

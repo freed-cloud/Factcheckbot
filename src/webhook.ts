@@ -10,22 +10,26 @@ export interface IncomingMessage {
   fromUserId?: string;
   /** De tekst, alleen bij tekstberichten. */
   text?: string;
+  /** Wanneer het bericht is verstuurd (milliseconden sinds 1970). */
+  sentAt?: number;
 }
 
 export interface ParsedWebhook {
   messages: IncomingMessage[];
   /** Aantal statusmeldingen (sent, delivered, read, failed): die negeren we. */
   statuses: number;
+  /** Antwoorden van de bot die Meta wel aannam, maar niet kon afleveren: de foutcode, als die erbij staat. */
+  undelivered: (number | undefined)[];
   /** Aantal berichten voor een ander WhatsApp-nummer dan dat van de bot. */
   otherNumber: number;
 }
 
 /**
  * Haalt de berichten uit een webhook van Meta. Statusmeldingen en berichten voor
- * een ander nummer worden alleen geteld, niet teruggegeven.
+ * een ander nummer worden alleen geteld; van een mislukte aflevering komt ook de foutcode mee.
  */
 export function parseWebhook(payload: unknown, phoneNumberId: string): ParsedWebhook {
-  const result: ParsedWebhook = { messages: [], statuses: 0, otherNumber: 0 };
+  const result: ParsedWebhook = { messages: [], statuses: 0, undelivered: [], otherNumber: 0 };
   if (!isRecord(payload) || payload.object !== "whatsapp_business_account") return result;
 
   for (const entry of asArray(payload.entry)) {
@@ -34,13 +38,20 @@ export function parseWebhook(payload: unknown, phoneNumberId: string): ParsedWeb
       if (!isRecord(change) || change.field !== "messages" || !isRecord(change.value)) continue;
       const value = change.value;
 
-      result.statuses += asArray(value.statuses).length;
+      const metadata = isRecord(value.metadata) ? value.metadata : {};
+      const ownNumber = asString(metadata.phone_number_id) === phoneNumberId;
+
+      const statuses = asArray(value.statuses);
+      result.statuses += statuses.length;
+      if (ownNumber) {
+        for (const status of statuses) {
+          if (isRecord(status) && status.status === "failed") result.undelivered.push(errorCode(status));
+        }
+      }
 
       const messages = asArray(value.messages);
       if (messages.length === 0) continue;
-
-      const metadata = isRecord(value.metadata) ? value.metadata : {};
-      if (asString(metadata.phone_number_id) !== phoneNumberId) {
+      if (!ownNumber) {
         result.otherNumber += messages.length;
         continue;
       }
@@ -54,6 +65,14 @@ export function parseWebhook(payload: unknown, phoneNumberId: string): ParsedWeb
   return result;
 }
 
+/** Alleen de foutcode: in de tekst van Meta kan iets over de ontvanger staan. */
+function errorCode(status: Record<string, unknown>): number | undefined {
+  for (const error of asArray(status.errors)) {
+    if (isRecord(error) && typeof error.code === "number") return error.code;
+  }
+  return undefined;
+}
+
 function toIncomingMessage(raw: unknown): IncomingMessage | null {
   if (!isRecord(raw)) return null;
   const id = asString(raw.id);
@@ -65,6 +84,8 @@ function toIncomingMessage(raw: unknown): IncomingMessage | null {
   const fromUserId = asString(raw.from_user_id);
   if (from) message.from = from;
   if (fromUserId) message.fromUserId = fromUserId;
+  const seconds = Number(raw.timestamp);
+  if (Number.isFinite(seconds) && seconds > 0) message.sentAt = seconds * 1000;
   if (type === "text" && isRecord(raw.text)) {
     const body = asString(raw.text.body);
     if (body) message.text = body;

@@ -6,6 +6,7 @@ import { CLOSING_LINE, HOW_IT_WORKS, MAX_REPLY_LENGTH, ONLY_TEXT } from "../src/
 import {
   agentResponse,
   captureLogs,
+  failedStatusPayload,
   fakeContext,
   fakeInternet,
   logEvents,
@@ -280,6 +281,42 @@ describe("POST /webhook: berichten", () => {
     expect(answer).not.toContain("voorbeeld-hoax");
   });
 
+  it("herkent de eigen pagina ook als de gedeelde link extra codes heeft", async () => {
+    const results = [{ id: 1, url: "https://voorbeeld-hoax.example/5g", title: "Hoax" }];
+    const internet = fakeInternet(() => Response.json(agentResponse("OORDEEL: Klopt\nUITLEG: Het staat er [1].", results)));
+    await deliver(messagesPayload([textMessage("Lees dit: https://m.voorbeeld-hoax.example/5g?share=whatsapp&igsh=abc")]));
+    expect(internet.sentTexts()[0]).toContain("Niet te controleren");
+    expect(internet.sentTexts()[0]).not.toContain("voorbeeld-hoax");
+  });
+
+  it("vraagt Perplexity om de check niet te bewaren", async () => {
+    const internet = fakeInternet();
+    await deliver(messagesPayload([textMessage(CLAIM)]));
+    expect(internet.perplexity[0]!.body.store).toBe(false);
+  });
+
+  it("checkt geen bericht van meer dan 24 uur oud: daar mag de bot niet meer op antwoorden", async () => {
+    const internet = fakeInternet();
+    const hoursAgo = (hours: number) => String(Math.floor(Date.now() / 1000) - hours * 3600);
+    const { response } = await deliver(messagesPayload([textMessage(CLAIM, { timestamp: hoursAgo(25) })]));
+    expect(response.status).toBe(200);
+    expect(internet.perplexity).toHaveLength(0);
+    expect(internet.whatsapp).toHaveLength(0);
+    expect(logEvents(logs())).toContainEqual(expect.objectContaining({ event: "old_message_ignored" }));
+
+    await deliver(messagesPayload([textMessage(CLAIM, { timestamp: hoursAgo(20) })]));
+    expect(internet.sentTexts()).toHaveLength(1);
+  });
+
+  it("meldt in de logs dat Meta een antwoord niet kon afleveren", async () => {
+    const internet = fakeInternet();
+    await deliver(failedStatusPayload());
+    expect(internet.whatsapp).toHaveLength(0);
+    expect(logEvents(logs())).toEqual([
+      { event: "delivery_failed", code: 131026, hint: expect.stringContaining("niet bereikbaar") },
+    ]);
+  });
+
   it("negeert berichten voor een ander WhatsApp-nummer", async () => {
     const internet = fakeInternet();
     const { tasks } = await deliver(messagesPayload([textMessage(CLAIM)], "999999999999999"));
@@ -303,6 +340,7 @@ describe("privacy", () => {
     await deliver(messagesPayload([textMessage(CLAIM)]));
     await deliver(messagesPayload([textMessage(CLAIM, { id: `${MESSAGE_ID}-2`, from: undefined })]));
     await deliver(statusesPayload());
+    await deliver(failedStatusPayload());
 
     const output = logs().join("\n");
     expect(output.length).toBeGreaterThan(0);
