@@ -413,6 +413,7 @@ function verdictAtStart(text: string): { verdict: Verdict; rest: string } | null
 function cleanExplanation(raw: string): string {
   return raw
     .replace(CITATION, "")
+    .replace(/\(\s*(?:zie(?: ook)?|bron(?:nen)?)?[\s,;:]*\)/gi, "") // "(zie [1])" in zijn geheel weg
     .replace(/\[([^\]]+)\]\(https?:\/\/[^)\s]+\)/g, "$1") // markdown-link: alleen de tekst houden
     .replace(/\((?:zie(?: ook)?|bron)?:?\s*https?:\/\/[^\s)]+\)/gi, "") // "(zie https://...)" in zijn geheel weg
     .replace(/https?:\/\/[^\s)]+/g, "") // losse links: de bronnen komen apart, uit de zoekresultaten
@@ -469,12 +470,38 @@ export function linksIn(text: string): string[] {
 function isSamePage(ownLink: string, resultUrl: string): boolean {
   const own = withoutTracking(ownLink);
   const result = withoutTracking(resultUrl);
-  if (!own || !result || pagePath(own) !== pagePath(result)) return false;
+  if (!own || !result) return false;
+  const post = postId(own);
+  if (post) return post === postId(result);
+  if (pagePath(own) !== pagePath(result)) return false;
   return [...result.searchParams].every(([key, value]) => own.searchParams.getAll(key).includes(value));
 }
 
 function pagePath(url: URL): string {
-  return `${url.hostname.replace(/^(?:www|m|mobile|amp)\./, "")}${url.pathname.replace(/\/+$/, "")}`;
+  return `${hostName(url)}${url.pathname.replace(/\/+$/, "")}`;
+}
+
+/** De site zonder www of mobiel voorvoegsel, ook als dat in het midden staat (nl.m.wikipedia.org). */
+function hostName(url: URL): string {
+  return url.hostname.replace(/^(?:www|m|mobile|amp)\./, "").replace(/\.m\./, ".");
+}
+
+/**
+ * Dezelfde video of post heeft op YouTube, X en Instagram meer adressen: de deelknop geeft
+ * youtu.be/..., een zoekmachine youtube.com/watch?v=... Dit geeft voor allebei dezelfde code.
+ * Geeft null bij andere sites en bij pagina's die geen video of post zijn.
+ */
+function postId(url: URL): string | null {
+  const host = hostName(url).replace(/^music\./, "");
+  const path = url.pathname;
+  let id: string | null | undefined;
+  if (host === "youtu.be") id = /^\/([\w-]+)/.exec(path)?.[1];
+  else if (host === "youtube.com") {
+    id = path === "/watch" ? url.searchParams.get("v") : /^\/(?:shorts|live|embed)\/([\w-]+)/.exec(path)?.[1];
+  } else if (host === "x.com" || host === "twitter.com") id = /\/status\/(\d+)/.exec(path)?.[1];
+  else if (host === "instagram.com") id = /^(?:\/[\w.]+)?\/(?:p|reels?|tv)\/([\w-]+)/.exec(path)?.[1];
+  if (!id) return null;
+  return `${host === "youtu.be" ? "youtube.com" : host === "twitter.com" ? "x.com" : host}:${id}`;
 }
 
 /** Leest een http(s)-link en haalt volgcodes (utm_...) en het anker weg. */

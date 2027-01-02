@@ -12,6 +12,8 @@ Bovenste open taak eerst. Afgevinkt = klaar en in een pull request.
 - [x] Zette de AI zelf een bronnenlijst onder de uitleg, dan telden die bronnen ook mee als bewijs. Nu alleen bronnen uit het oordeel en de uitleg.
 - [x] Van een bericht boven de 2000 tekens kreeg de AI alleen het eerste deel, zonder dat de gebruiker het wist. Nu staat het erbij.
 - [x] Een pagina uit het bericht zelf kon toch als bewijs onder "Bronnen" komen als de gedeelde link extra codes had (`?igsh=`, `?share=`), een mobiel adres was, of zonder https stond.
+- [x] Deelde iemand een filmpje via `youtu.be/...`, dan kon datzelfde filmpje als bron terugkomen onder `youtube.com/watch?v=...`. Hetzelfde bij X (twitter.com) en Instagram (reel en p), en bij de mobiele Wikipedia. Nu niet meer.
+- [ ] Korte deellinks van TikTok (`vm.tiktok.com/...`) en Facebook (`fb.watch/...`) zijn niet te herkennen zonder ze te openen. Zo'n pagina kan dus nog als bron terugkomen.
 
 ## 2. Betrouwbaarheid
 
@@ -38,5 +40,6 @@ Bovenste open taak eerst. Afgevinkt = klaar en in een pull request.
 
 ## 3. Afwerking
 
+- [x] Schreef de AI "(zie [1])", dan bleef er "(zie)" in de uitleg staan. Nu valt het hele stuk weg.
 - [x] Zette de AI een link tussen haakjes in de uitleg, dan bleef er "(zie" staan. Nu valt het hele stuk weg.
 - [x] De link naar het portfolio in de README gaat naar freddydenhaan.com (het hoofdadres van de site).

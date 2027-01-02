@@ -222,6 +222,19 @@ describe("links uit het bericht zelf", () => {
     ["https://hoax.example/watch?v=1", "https://hoax.example/watch?v=2", false],
     ["https://hoax.example/a", "https://hoax.example/b", false],
     ["https://hoax.example", "https://hoax.example/b", false],
+    // Dezelfde video of post heeft vaak meer adressen; de deelknop geeft een ander adres dan de zoekmachine.
+    ["https://youtu.be/dQw4w9WgXcQ?si=abc", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", true],
+    ["https://youtube.com/shorts/dQw4w9WgXcQ?feature=share", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=30s", true],
+    ["https://m.youtube.com/live/dQw4w9WgXcQ", "https://youtu.be/dQw4w9WgXcQ", true],
+    ["https://youtu.be/dQw4w9WgXcQ", "https://www.youtube.com/watch?v=aaaaaaaaaaa", false],
+    ["https://youtu.be/dQw4w9WgXcQ", "https://www.youtube.com/@rivm", false],
+    ["https://x.com/iemand/status/123456?s=46", "https://twitter.com/iemand/status/123456", true],
+    ["https://x.com/i/web/status/123456", "https://x.com/iemand/status/123456", true],
+    ["https://x.com/iemand/status/123456", "https://x.com/iemand/status/654321", false],
+    ["https://www.instagram.com/reel/AbC_1-x/?igsh=abc", "https://www.instagram.com/iemand/p/AbC_1-x/", true],
+    ["https://www.instagram.com/reel/AbC_1-x/", "https://www.instagram.com/reel/abc_1-x/", false],
+    ["https://nl.m.wikipedia.org/wiki/Venlo", "https://nl.wikipedia.org/wiki/Venlo", true],
+    ["https://nl.wikipedia.org/wiki/Venlo", "https://de.wikipedia.org/wiki/Venlo", false],
   ])("eigen link %s en resultaat %s: dezelfde pagina is %s", (own, url, same) => {
     const result = parseAgentResponse(agentResponse("OORDEEL: Klopt\nUITLEG: Zo is het [1].", [{ id: 1, url }]), [own]);
     expect(result?.verdict).toBe(same ? "unverifiable" : "true");
@@ -231,6 +244,22 @@ describe("links uit het bericht zelf", () => {
     const result = parseAgentResponse(agentResponse(FALSE_CLAIM_ANSWER), ["https://www.nieuwscheckers.nl/5g-veroorzaakt-geen-corona"]);
     expect(result?.sources.map((source) => source.url)).toEqual(["https://www.rivm.nl/5g-en-gezondheid"]);
     expect(result?.sourcesCited).toBe(true);
+  });
+});
+
+describe("verwijzing tussen haakjes", () => {
+  it.each([
+    ["Dat klopt niet (zie [1]).", "Dat klopt niet."],
+    ["Dat klopt niet (zie ook [1][2]) volgens het RIVM.", "Dat klopt niet volgens het RIVM."],
+    ["Dat klopt niet (bron: [web:1]).", "Dat klopt niet."],
+    ["Dat klopt niet (bronnen [1, 2]).", "Dat klopt niet."],
+    ["Dat klopt niet ([1]).", "Dat klopt niet."],
+    ["Dat klopt niet (RIVM, [1]).", "Dat klopt niet (RIVM)."],
+    ["Dat klopt niet (zie het RIVM [1]).", "Dat klopt niet (zie het RIVM)."],
+  ])("%s", (raw, clean) => {
+    const answer = parseAnswerText(`OORDEEL: Klopt niet\nUITLEG: ${raw}`);
+    expect(answer?.explanation).toBe(clean);
+    expect(answer?.citedIds[0]).toBe(1);
   });
 });
 
